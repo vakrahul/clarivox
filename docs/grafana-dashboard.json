@@ -1,0 +1,79 @@
+{
+  "uid": "clarivox-realtime-ops",
+  "title": "Clarivox — Real-Time AI Voice Interview Operations",
+  "description": "Grafana dashboard scraping Clarivox Prometheus /metrics endpoint for turn latency, voice concurrency, barge-in quality, and LLM circuit breakers.",
+  "tags": ["clarivox", "voice-ai", "observability", "slo"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Voice Turn Latency (STT Final -> First TTS Byte)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" } },
+      "targets": [
+        { "expr": "clarivox_turn_latency_ms{quantile=\"0.5\"}", "legendFormat": "Turn p50 ({{region}})" },
+        { "expr": "clarivox_turn_latency_ms{quantile=\"0.95\"}", "legendFormat": "Turn p95 ({{region}})" },
+        { "expr": "clarivox_turn_latency_ms{quantile=\"0.99\"}", "legendFormat": "Turn p99 ({{region}})" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Latency Breakdown (LLM Fast vs TTS First Byte)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" } },
+      "targets": [
+        { "expr": "clarivox_llm_latency_p50_ms", "legendFormat": "LLM Fast p50 ({{region}})" },
+        { "expr": "clarivox_tts_ttfb_p50_ms", "legendFormat": "Gnani Timbre TTFB p50 ({{region}})" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "Active WebSocket Sessions vs Pod Budget",
+      "gridPos": { "h": 7, "w": 8, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "targets": [
+        { "expr": "clarivox_active_ws_sessions / clarivox_pod_ws_capacity", "legendFormat": "Pod Utilization" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Per-Subsystem Concurrency Slots (In-Flight)",
+      "gridPos": { "h": 7, "w": 8, "x": 8, "y": 8 },
+      "targets": [
+        { "expr": "clarivox_active_ws_sessions", "legendFormat": "Active WS" },
+        { "expr": "clarivox_inflight_llm_requests", "legendFormat": "In-Flight LLM" },
+        { "expr": "clarivox_inflight_tts_streams", "legendFormat": "In-Flight TTS" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Conversation Quality & Disruption Recovery",
+      "gridPos": { "h": 7, "w": 8, "x": 16, "y": 8 },
+      "targets": [
+        { "expr": "clarivox_interviews_completed_total", "legendFormat": "Completed" },
+        { "expr": "clarivox_interruptions_total", "legendFormat": "Barge-Ins Handled" },
+        { "expr": "clarivox_reconnects_total", "legendFormat": "Resumed Sessions" },
+        { "expr": "clarivox_rejected_ws_total", "legendFormat": "Backpressure Rejects" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "LLM Gateway Requests, Errors & Circuit Breaker",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 15 },
+      "targets": [
+        { "expr": "clarivox_llm_provider_requests_total", "legendFormat": "Requests ({{provider}})" },
+        { "expr": "clarivox_llm_provider_errors_total", "legendFormat": "Errors ({{provider}})" },
+        { "expr": "clarivox_llm_provider_circuit_open", "legendFormat": "Circuit Open ({{provider}})" }
+      ]
+    }
+  ]
+}
