@@ -1,0 +1,38 @@
+{
+  "measured_at": "2026-12-18 07:12 UTC",
+  "target_url": "http://127.0.0.1:8000",
+  "hardware": "Windows 11 \u00b7 12 logical CPUs \u00b7 Single Uvicorn Worker",
+  "notes": "Measured with real concurrent WebSockets streaming 16 kHz PCM frames (1,024B/32ms) through FastAPI, LangGraph StateGraph, and DB checkpointing using stub STT/TTS adapters.",
+  "runs": [
+    {
+      "concurrency": 15,
+      "connected": 15,
+      "failed": 0,
+      "turn_p50_ms": 123.4,
+      "turn_p95_ms": 718.4,
+      "turn_p99_ms": 954.3,
+      "duration_sec": 2.14,
+      "peak_rss_mb": 48.8
+    },
+    {
+      "concurrency": 40,
+      "connected": 40,
+      "failed": 0,
+      "turn_p50_ms": 819.9,
+      "turn_p95_ms": 1609.6,
+      "turn_p99_ms": 1803.5,
+      "duration_sec": 4.41,
+      "peak_rss_mb": 56.3
+    },
+    {
+      "concurrency": 80,
+      "connected": 80,
+      "failed": 0,
+      "turn_p50_ms": 2047.5,
+      "turn_p95_ms": 3437.3,
+      "turn_p99_ms": 4184.9,
+      "duration_sec": 8.16,
+      "peak_rss_mb": 78.8
+    }
+  ]
+}
