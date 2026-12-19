@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Clarivox — Verifiable AI Voice Interviewing",
+  title: "Clarivox | Verifiable AI Voice Interviewing",
   description:
     "Structured, natural first-round AI voice interviews with real-time disruption recovery and verbatim-verified hiring evaluations.",
 };
