@@ -123,6 +123,7 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
     active_interviewer_turn_id: str | None = None
     is_ai_speaking = False
     is_closed = False
+    last_camera_reminder_ts = 0.0
 
     try:
         # 1. Hydrate interview state from PostgreSQL (zero in-memory dependency)
@@ -718,6 +719,57 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
                     break
                 elif action == "screen_share_state":
                     agent_state["screen_sharing"] = bool(ctrl.get("active", False))
+                elif action == "camera_state":
+                    cam_on = bool(ctrl.get("enabled", True))
+                    prev_cam = bool(agent_state.get("camera_enabled", True))
+                    agent_state["camera_enabled"] = cam_on
+                    if not cam_on and (prev_cam or ctrl.get("initial")):
+                        now_ts = time.monotonic()
+                        if now_ts - last_camera_reminder_ts >= 45.0:
+                            last_camera_reminder_ts = now_ts
+
+                            async def _remind_camera() -> None:
+                                # Brief grace window so accidental clicks or opening greeting settle first
+                                await asyncio.sleep(1.0)
+                                if is_closed or agent_state.get("camera_enabled", True):
+                                    return
+                                if active_response_task and not active_response_task.done():
+                                    try:
+                                        await asyncio.wait_for(asyncio.shield(active_response_task), timeout=12.0)
+                                    except Exception:
+                                        return
+                                if is_closed or agent_state.get("camera_enabled", True):
+                                    return
+                                async with state_lock:
+                                    if is_closed or agent_state.get("camera_enabled", True):
+                                        return
+                                    async with session_factory() as db:
+                                        db.add(
+                                            AuditLog(
+                                                interview_id=interview_id,
+                                                actor="system",
+                                                action="camera_off_reminder",
+                                                note="Camera detected off; AI politely reminded candidate to turn camera on, keep phones away, and maintain comfortable screen distance.",
+                                            )
+                                        )
+                                        await db.commit()
+                                    await stream_spoken_reply(
+                                        spoken_text=(
+                                            "I noticed your camera is turned off. Could you please switch your camera on, "
+                                            "keep any mobile phones away, and sit at a comfortable distance from the screen so we can continue?"
+                                        ),
+                                        turn_kind="probe",
+                                        question_index=int(agent_state.get("question_index", 0)),
+                                        criterion_id=str(agent_state.get("current_criterion_id", "")),
+                                        t_stt_final=time.perf_counter(),
+                                        llm_provider="policy",
+                                        llm_model="integrity-reminder",
+                                        llm_latency_ms=0.0,
+                                        should_complete=False,
+                                        turn_number=0,
+                                    )
+
+                            asyncio.create_task(_remind_camera())
                 elif action == "ping":
                     await safe_send_json({"type": "pong", "ts": time.time()})
 

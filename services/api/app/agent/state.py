@@ -89,6 +89,7 @@ class InterviewState(TypedDict, total=False):
     history: list[dict[str, str]]
     latest_candidate_text: str
     screen_sharing: bool
+    camera_enabled: bool
 
     # Inter-node structured handoff signals
     safety_flagged: bool
@@ -196,6 +197,7 @@ def build_initial_state(
         "history": [],
         "latest_candidate_text": "",
         "screen_sharing": False,
+        "camera_enabled": True,
         "safety_flagged": False,
         "safety_reason": "",
         "spoken_response": first_question_preview,

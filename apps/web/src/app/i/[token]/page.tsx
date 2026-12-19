@@ -214,12 +214,18 @@ function CandidateRoomContent() {
         t.enabled = false;
       });
       setCameraEnabled(false);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "camera_state", enabled: false }));
+      }
     } else if (camStreamRef.current) {
       camStreamRef.current.getVideoTracks().forEach((t) => {
         t.enabled = true;
       });
       setCameraEnabled(true);
       bindCameraStream();
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "camera_state", enabled: true }));
+      }
     } else {
       await startCamera();
     }
@@ -629,6 +635,19 @@ function CandidateRoomContent() {
       precheckMicRef.current?.stop();
     };
   }, [token, startCamera, startLiveMic, connectWebSocket]);
+
+  useEffect(() => {
+    if (screen !== "live" || wsStatus !== "connected") return;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "camera_state",
+          enabled: cameraEnabled && cameraReady,
+          initial: true,
+        })
+      );
+    }
+  }, [screen, wsStatus, cameraEnabled, cameraReady]);
 
   useEffect(() => {
     if (screen !== "live") return;
@@ -1297,11 +1316,16 @@ function CandidateRoomContent() {
                 }`}
               />
               {(!cameraEnabled || !cameraReady) && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191D26] text-[#CBD5E1]">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/8 text-base font-semibold text-white">
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191D26] px-2 text-center text-[#CBD5E1]">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-400/35 bg-amber-500/15 text-sm font-semibold text-amber-200">
                     {(candidateName || "Y").slice(0, 1).toUpperCase()}
                   </div>
-                  <p className="mt-1 font-mono text-[10px] text-[#9AA4B2]">Camera off</p>
+                  <p className="mt-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-300">
+                    Turn camera on
+                  </p>
+                  <p className="mt-0.5 text-[9.5px] leading-tight text-[#9AA4B2]">
+                    Keep phone away &amp; sit back
+                  </p>
                 </div>
               )}
 
