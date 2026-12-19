@@ -9,8 +9,8 @@
 
 | Deliverable | Link |
 | :--- | :--- |
-| **Live URL** | *(Deploy `apps/web` to Vercel + `services/api` to Render/Railway and paste URL here)* |
-| **Architecture Page** | `/architecture` *(4 interactive Mermaid diagrams, Built/Designed/Roadmap matrix, 100K multinational capacity math, live metrics)* |
+| **Live URL** | https://clarivox-amber.vercel.app *(Frontend on Vercel · API + PostgreSQL on Railway Singapore: `https://clarivox-production.up.railway.app`)* |
+| **Architecture Page** | https://clarivox-amber.vercel.app/architecture *(4 interactive Mermaid diagrams, Built/Designed/Roadmap matrix, 100K multinational capacity math, live metrics)* |
 | **Demo Video (3–5 min)** | *(Paste Loom / YouTube link here)* |
 
 ---
