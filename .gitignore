@@ -31,3 +31,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Raw local screenshots (only sanitized docs/screenshots/* are committed)
+/pic*.png
