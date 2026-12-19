@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list if settings.cors_origin_list else ["*"],
+        allow_origin_regex=r"^https://clarivox[a-z0-9-]*\.vercel\.app$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
