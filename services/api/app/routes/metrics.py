@@ -32,6 +32,7 @@ def _load_benchmark_json() -> dict[str, Any] | None:
     candidates = [
         Path(__file__).resolve().parents[4] / "loadtest" / "results.json",
         Path("loadtest/results.json"),
+        Path(__file__).resolve().parents[1] / "data" / "loadtest_results.json",
     ]
     for path in candidates:
         if path.exists():
