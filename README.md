@@ -3,6 +3,9 @@
 > **Built for the Gnani.ai Full-Stack + AI Engineer Assignment**  
 > Structured, low-latency AI voice interviewing powered by **Gnani Prisma v3.0 STT**, **Gnani Timbre v3.0 TTS (`Kalpana` female voice)**, **16:9 HD photorealistic WebRTC lip-sync** (with automatic failover), a **7-node LangGraph** stateless orchestrator with episodic context memory, **Prometheus `/metrics` + Grafana**, and **server-validated verbatim-quote hiring evaluations**.
 
+![Clarivox Live Production AI Voice & HD Lip-Sync Interview](docs/screenshots/09-live-call-selfview.png)
+<sub><em>Live production AI voice interview running on <code>https://clarivox-amber.vercel.app</code> — Ananya (AI) with Gnani Prisma STT, Gnani Timbre TTS (<code>Kalpana</code>), and Simli HD WebRTC lip-sync (candidate face masked for privacy).</em></sub>
+
 ---
 
 ## Live Deliverables
@@ -48,9 +51,6 @@
 ### 3. Live Google-Meet-Style HD Voice & Lip-Sync Interview Room
 
 ![Clarivox Live Interview Room](docs/screenshots/06-live-interview-room.png)
-
-![Clarivox Live Production Call with Candidate Self-View](docs/screenshots/09-live-call-selfview.png)
-<sub><em>Live production call on <code>https://clarivox-amber.vercel.app</code> (candidate face anonymized for privacy).</em></sub>
 
 - **Photorealistic HD Lip-Sync + Persistent AI Disclosure:** Centered 16:9 video theater featuring **Ananya (AI)** driven by **Gnani Timbre v3.0 (`Kalpana`, studio 24 kHz → 16 kHz)** and **Simli Trinity-2 WebRTC** (with Anam.ai failover), paired with a persistent `AI INTERVIEWER` badge, live `LISTENING` / `THINKING` / `SPEAKING` status pill, countdown timer, and live audio waveform.
 - **Natural Conversation & Working Context Memory:** Opens with a natural self-introduction rather than rigid rubric jargon, remembers candidate projects, facts, and open threads in PostgreSQL across turns at zero extra latency, and dynamically probes (max 2 probes per topic) or advances within the time budget.
