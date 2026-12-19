@@ -45,6 +45,7 @@ import {
   type ContextMemoryState,
 } from "@/components/candidate/OrchestratorPanel";
 import { WaveformCanvas } from "@/components/candidate/WaveformCanvas";
+import { PrismBackdrop } from "@/components/PrismBackdrop";
 
 type ScreenPhase = "loading" | "error" | "precheck" | "live" | "ended";
 type AgentState = "listening" | "thinking" | "speaking" | "evaluating";
@@ -756,32 +757,29 @@ function CandidateRoomContent() {
 
   const splashOverlay = showSplash ? (
     <div
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#F7F7F5] px-6 py-10 text-[#171918] transition-opacity duration-300 ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden bg-white px-6 py-10 text-[#171918] transition-opacity duration-300 ${
         splashFading ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
-      style={{
-        backgroundImage:
-          "linear-gradient(to right, rgba(23,25,24,0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(23,25,24,0.035) 1px, transparent 1px)",
-        backgroundSize: "48px 48px",
-      }}
     >
+      <PrismBackdrop variant="splash" />
+
       {/* Top brand bar */}
-      <div className="animate-splash-rise flex items-center gap-2.5">
-        <span className="flex h-7 w-7 items-center justify-center rounded-[4px] bg-[#171918] font-mono text-xs font-semibold text-[#F7F7F5]">
+      <div className="animate-splash-rise relative z-10 flex items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-[4px] bg-[#171918] font-mono text-xs font-semibold text-white">
           CV
         </span>
         <span className="text-[15px] font-semibold tracking-tight text-[#171918]">
           Clarivox
         </span>
-        <span className="rounded-[3px] border border-[#E2E4E0] bg-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#5E6462]">
+        <span className="rounded-[3px] border border-[#E2E4E0] bg-white/90 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#5E6462] backdrop-blur-xs">
           Live Screening
         </span>
       </div>
 
       {/* Center hero */}
-      <div className="animate-splash-rise flex max-w-xl flex-col items-center text-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#254EDB]/20 bg-white px-3.5 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#254EDB] shadow-2xs">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#254EDB] animate-pulse" />
+      <div className="animate-splash-rise relative z-10 flex max-w-xl flex-col items-center text-center">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#0D9488]/25 bg-white/90 px-3.5 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#0F766E] shadow-2xs backdrop-blur-xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] animate-pulse" />
           First-Round Technical Screen
         </div>
 
@@ -789,20 +787,20 @@ function CandidateRoomContent() {
           Round 1 Interview
         </h1>
 
-        <p className="mt-3 text-[15px] text-[#5E6462]">
+        <p className="mt-3 text-[15px] font-medium text-[#334155]">
           {bootstrap
             ? `${bootstrap.role_title} · ${bootstrap.duration_minutes} min with ${bootstrap.interviewer_name} (AI)`
             : "Preparing your structured live conversation…"}
         </p>
 
-        {/* Smooth 2-second progress line */}
-        <div className="mt-8 h-[3px] w-56 overflow-hidden rounded-full bg-[#E2E4E0]">
-          <div className="animate-splash-fill h-full w-full rounded-full bg-[#254EDB]" />
+        {/* Smooth 2-second emerald-to-cyan progress line */}
+        <div className="mt-8 h-[3px] w-56 overflow-hidden rounded-full bg-white/75 shadow-2xs">
+          <div className="animate-splash-fill h-full w-full rounded-full bg-gradient-to-r from-[#10B981] via-[#14B8A6] to-[#0EA5E9]" />
         </div>
       </div>
 
       {/* Bottom cue */}
-      <p className="animate-splash-rise font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#747A78]">
+      <p className="animate-splash-rise relative z-10 rounded-full bg-white/80 px-3.5 py-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#1E293B] backdrop-blur-sm">
         Audio &amp; Privacy Check Next · Human-Reviewed Evaluation
       </p>
     </div>

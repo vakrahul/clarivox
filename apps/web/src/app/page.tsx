@@ -27,6 +27,7 @@ import {
   type RubricCriterion,
 } from "@/lib/api";
 import { Navbar } from "@/components/Navbar";
+import { PrismBackdrop } from "@/components/PrismBackdrop";
 
 interface RolePreset {
   id: string;
@@ -400,16 +401,24 @@ export default function RecruiterSetupPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5] pb-16">
-      <Navbar
-        voiceLabel={
-          metrics
-            ? `Voice Active · ${metrics.cell.tts_voice}`
-            : "Voice Active · Kalpana"
-        }
-      />
+    <div className="relative min-h-screen overflow-x-clip bg-white pb-16">
+      {/* Subtle diagonal mint -> aqua -> cyan frosted prism backdrop in hero zone */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[440px] overflow-hidden">
+        <PrismBackdrop variant="subtle" />
+        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#F7F7F5] to-transparent" />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[440px] bg-[#F7F7F5]" />
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="relative z-10">
+        <Navbar
+          voiceLabel={
+            metrics
+              ? `Voice Active · ${metrics.cell.tts_voice}`
+              : "Voice Active · Kalpana"
+          }
+        />
+
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         {/* Executive Workspace Header */}
         <header className="pb-6">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
@@ -1184,6 +1193,7 @@ export default function RecruiterSetupPage() {
           )}
         </section>
       </main>
+      </div>
     </div>
   );
 }
