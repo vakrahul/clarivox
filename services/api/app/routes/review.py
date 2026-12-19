@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import require_recruiter_auth
 from app.db.models import AuditLog, Evaluation, Interview, TranscriptTurn, TurnMetric
 from app.db.session import get_db
 
@@ -32,7 +33,7 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     return round(sorted_vals[idx], 1)
 
 
-@router.get("/{interview_id}/review")
+@router.get("/{interview_id}/review", dependencies=[Depends(require_recruiter_auth)])
 async def get_interview_review(
     interview_id: str,
     db: AsyncSession = Depends(get_db),
@@ -156,7 +157,7 @@ async def get_interview_review(
     }
 
 
-@router.post("/{interview_id}/decision")
+@router.post("/{interview_id}/decision", dependencies=[Depends(require_recruiter_auth)])
 async def record_human_decision(
     interview_id: str,
     body: HumanDecisionRequest,

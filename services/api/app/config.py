@@ -52,13 +52,23 @@ class Settings(BaseSettings):
     simli_max_session_length: int = 900
     simli_max_idle_time: int = 240
 
-    # Interview guardrails
+    # Interview guardrails & security controls
     max_probes_per_question: int = Field(default=2, ge=0, le=4)
     wrap_up_buffer_seconds: int = 45
+    allow_stub_override: bool | None = None
+    allow_debug_telemetry: bool = True
+    recruiter_api_key: str = ""
+
+    @property
+    def stub_override_enabled(self) -> bool:
+        """Never allow client ?mode=stub override in production unless explicitly enabled."""
+        if self.allow_stub_override is not None:
+            return self.allow_stub_override
+        return self.app_env.lower() != "production"
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def normalized_database_url(self) -> str:

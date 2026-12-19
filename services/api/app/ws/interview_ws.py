@@ -91,8 +91,13 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
     await websocket.accept()
 
     settings = get_settings()
-    override_mode = websocket.query_params.get("mode")
+    raw_mode = websocket.query_params.get("mode")
+    # Block candidate ?mode=stub spoofing in production (anti-gaming protection)
+    override_mode = raw_mode if (raw_mode and settings.stub_override_enabled) else None
     stub_mode = (override_mode or settings.voice_provider).lower() == "stub"
+    debug_telemetry = (
+        websocket.query_params.get("debug") == "1" and settings.allow_debug_telemetry
+    )
     session_factory = get_session_factory()
 
     ws_send_lock = asyncio.Lock()
@@ -224,31 +229,36 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
             else:
                 raise
 
-        await safe_send_json(
-            {
-                "type": "session_state",
-                "interview_id": interview_id,
-                "resumed": resumed,
-                "state": "listening" if resumed else "thinking",
-                "question_index": int(agent_state.get("question_index", 0)),
-                "question_count": question_count,
-                "current_criterion": agent_state.get("current_criterion_name", ""),
-                "duration_sec": duration_sec,
-                "elapsed_sec": round(elapsed_sec, 1),
-                "remaining_sec": max(0.0, round(duration_sec - elapsed_sec, 1)),
-                "reconnects_count": reconnects_count,
-                "interruptions_count": interruptions_count,
-                "stt_provider": stt_provider.name,
-                "tts_provider": tts_provider.name,
-                "last_question": last_question_text,
-                "turns": serialized_turns,
-                "rubric": rubric_snapshot,
-                "rubric_coverage": agent_state.get("rubric_coverage", {}),
-                "context_memory": agent_state.get("context_memory", {}),
-                "orchestrator_directive": agent_state.get("orchestrator_directive", ""),
-                "node_trace": agent_state.get("node_trace", []),
-            }
-        )
+        session_payload: dict[str, Any] = {
+            "type": "session_state",
+            "interview_id": interview_id,
+            "resumed": resumed,
+            "state": "listening" if resumed else "thinking",
+            "question_index": int(agent_state.get("question_index", 0)),
+            "question_count": question_count,
+            "duration_sec": duration_sec,
+            "elapsed_sec": round(elapsed_sec, 1),
+            "remaining_sec": max(0.0, round(duration_sec - elapsed_sec, 1)),
+            "reconnects_count": reconnects_count,
+            "interruptions_count": interruptions_count,
+            "last_question": last_question_text,
+            "turns": serialized_turns,
+        }
+        # Only expose internal rubric criteria, live scores & agent traces in explicit operator debug mode
+        if debug_telemetry:
+            session_payload.update(
+                {
+                    "current_criterion": agent_state.get("current_criterion_name", ""),
+                    "stt_provider": stt_provider.name,
+                    "tts_provider": tts_provider.name,
+                    "rubric": rubric_snapshot,
+                    "rubric_coverage": agent_state.get("rubric_coverage", {}),
+                    "context_memory": agent_state.get("context_memory", {}),
+                    "orchestrator_directive": agent_state.get("orchestrator_directive", ""),
+                    "node_trace": agent_state.get("node_trace", []),
+                }
+            )
+        await safe_send_json(session_payload)
 
         # Helper to cancel active LLM + TTS response immediately on barge-in
         async def handle_barge_in(source: str) -> None:
@@ -517,18 +527,19 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
                     iv.elapsed_seconds = int(elapsed)
                     await db.commit()
 
-                await safe_send_json(
-                    {
-                        "type": "agent_node_trace",
-                        "nodes": agent_state.get("node_trace", []),
-                        "rubric_coverage": agent_state.get("rubric_coverage", {}),
-                        "context_memory": agent_state.get("context_memory", {}),
-                        "directive": agent_state.get("orchestrator_directive", ""),
-                        "decision": agent_state.get("decision", ""),
-                        "strengths": agent_state.get("analyst_strengths", []),
-                        "missing_angle": agent_state.get("analyst_missing_angle", ""),
-                    }
-                )
+                if debug_telemetry:
+                    await safe_send_json(
+                        {
+                            "type": "agent_node_trace",
+                            "nodes": agent_state.get("node_trace", []),
+                            "rubric_coverage": agent_state.get("rubric_coverage", {}),
+                            "context_memory": agent_state.get("context_memory", {}),
+                            "directive": agent_state.get("orchestrator_directive", ""),
+                            "decision": agent_state.get("decision", ""),
+                            "strengths": agent_state.get("analyst_strengths", []),
+                            "missing_angle": agent_state.get("analyst_missing_angle", ""),
+                        }
+                    )
 
                 should_complete = agent_state.get("phase") == "completed"
                 await stream_spoken_reply(
@@ -560,18 +571,19 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
                     iv.agent_state = dict(agent_state)
                     await db.commit()
 
-                await safe_send_json(
-                    {
-                        "type": "agent_node_trace",
-                        "nodes": agent_state.get("node_trace", []),
-                        "rubric_coverage": agent_state.get("rubric_coverage", {}),
-                        "context_memory": agent_state.get("context_memory", {}),
-                        "directive": agent_state.get("orchestrator_directive", ""),
-                        "decision": agent_state.get("decision", "intro"),
-                        "strengths": [],
-                        "missing_angle": "",
-                    }
-                )
+                if debug_telemetry:
+                    await safe_send_json(
+                        {
+                            "type": "agent_node_trace",
+                            "nodes": agent_state.get("node_trace", []),
+                            "rubric_coverage": agent_state.get("rubric_coverage", {}),
+                            "context_memory": agent_state.get("context_memory", {}),
+                            "directive": agent_state.get("orchestrator_directive", ""),
+                            "decision": agent_state.get("decision", "intro"),
+                            "strengths": [],
+                            "missing_angle": "",
+                        }
+                    )
 
                 await stream_spoken_reply(
                     spoken_text=str(agent_state.get("spoken_response", "")),
@@ -704,6 +716,8 @@ async def interview_websocket(websocket: WebSocket, token: str) -> None:
                         active_response_task.cancel()
                     await finalize_interview()
                     break
+                elif action == "screen_share_state":
+                    agent_state["screen_sharing"] = bool(ctrl.get("active", False))
                 elif action == "ping":
                     await safe_send_json({"type": "pong", "ts": time.time()})
 

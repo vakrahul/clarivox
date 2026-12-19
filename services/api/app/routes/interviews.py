@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.graph import build_first_question_preview
 from app.agent.state import build_initial_state
 from app.config import get_settings
+from app.core.auth import require_recruiter_auth
 from app.db.models import AuditLog, Evaluation, Interview, TranscriptTurn, TurnMetric
 from app.db.session import get_db
 from app.eval.evaluator import evaluate_interview
@@ -84,7 +85,7 @@ class CreateInterviewRequest(BaseModel):
     resume_highlights: dict[str, Any] = Field(default_factory=dict)
 
 
-@router.post("/parse-resume")
+@router.post("/parse-resume", dependencies=[Depends(require_recruiter_auth)])
 async def parse_resume_endpoint(
     file: UploadFile | None = File(default=None),
     resume_text: str = Form(default=""),
@@ -119,7 +120,7 @@ class ConsentRequest(BaseModel):
     acknowledged_recording: bool = Field(...)
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_recruiter_auth)])
 async def create_interview(
     body: CreateInterviewRequest,
     db: AsyncSession = Depends(get_db),
@@ -227,7 +228,7 @@ async def create_interview(
     }
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_recruiter_auth)])
 async def list_interviews(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     res = await db.execute(select(Interview).order_by(Interview.created_at.desc()).limit(50))
     interviews = list(res.scalars().all())
@@ -479,7 +480,7 @@ async def create_avatar_session(
     }
 
 
-@router.post("/{interview_id}/evaluate")
+@router.post("/{interview_id}/evaluate", dependencies=[Depends(require_recruiter_auth)])
 async def trigger_evaluation(
     interview_id: str,
     db: AsyncSession = Depends(get_db),
