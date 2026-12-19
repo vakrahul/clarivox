@@ -81,6 +81,8 @@ function CandidateRoomContent() {
     avatarParam === "anam" || avatarParam === "simli" ? avatarParam : null;
 
   const [screen, setScreen] = useState<ScreenPhase>("loading");
+  const [showSplash, setShowSplash] = useState(true);
+  const [splashFading, setSplashFading] = useState(false);
   const [loadError, setLoadError] = useState<string>("");
   const [bootstrap, setBootstrap] = useState<CandidateBootstrap | null>(null);
 
@@ -532,6 +534,16 @@ function CandidateRoomContent() {
     startCamera();
   }, [startLiveMic, startCamera]);
 
+  // 2-second full-screen editorial white "Round 1 Interview" intro splash on first entry
+  useEffect(() => {
+    const fadeTimer = setTimeout(() => setSplashFading(true), 1750);
+    const hideTimer = setTimeout(() => setShowSplash(false), 2050);
+    return () => {
+      clearTimeout(fadeTimer);
+      clearTimeout(hideTimer);
+    };
+  }, []);
+
   useEffect(() => {
     if (bootedLoadRef.current) return;
     bootedLoadRef.current = true;
@@ -551,10 +563,12 @@ function CandidateRoomContent() {
           setAckRecording(true);
         }
         if (data.status === "completed" || data.status === "evaluating") {
+          setShowSplash(false);
           setCompletedInterviewId(data.id);
           setScreen("ended");
         } else if (data.consent_given && data.resumable) {
-          // Mid-interview refresh / reconnect: skip Consent lobby and resume straight inside the live call!
+          // Mid-interview refresh / reconnect: skip splash & consent lobby and resume straight inside the live call!
+          setShowSplash(false);
           if (!playerRef.current) {
             playerRef.current = new StreamingPcmPlayer();
           }
@@ -570,6 +584,7 @@ function CandidateRoomContent() {
         }
       } catch (err) {
         if (!active) return;
+        setShowSplash(false);
         setLoadError(err instanceof Error ? err.message : "Interview link not found.");
         setScreen("error");
       }
@@ -693,13 +708,70 @@ function CandidateRoomContent() {
     }
   };
 
+  const splashOverlay = showSplash ? (
+    <div
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#F7F7F5] px-6 py-10 text-[#171918] transition-opacity duration-300 ${
+        splashFading ? "pointer-events-none opacity-0" : "opacity-100"
+      }`}
+      style={{
+        backgroundImage:
+          "linear-gradient(to right, rgba(23,25,24,0.035) 1px, transparent 1px), linear-gradient(to bottom, rgba(23,25,24,0.035) 1px, transparent 1px)",
+        backgroundSize: "48px 48px",
+      }}
+    >
+      {/* Top brand bar */}
+      <div className="animate-splash-rise flex items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-[4px] bg-[#171918] font-mono text-xs font-semibold text-[#F7F7F5]">
+          CV
+        </span>
+        <span className="text-[15px] font-semibold tracking-tight text-[#171918]">
+          Clarivox
+        </span>
+        <span className="rounded-[3px] border border-[#E2E4E0] bg-white px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#5E6462]">
+          Live Screening
+        </span>
+      </div>
+
+      {/* Center hero */}
+      <div className="animate-splash-rise flex max-w-xl flex-col items-center text-center">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#254EDB]/20 bg-white px-3.5 py-1 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#254EDB] shadow-2xs">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#254EDB] animate-pulse" />
+          First-Round Technical Screen
+        </div>
+
+        <h1 className="mt-5 text-4xl font-semibold tracking-tight text-[#171918] sm:text-5xl">
+          Round 1 Interview
+        </h1>
+
+        <p className="mt-3 text-[15px] text-[#5E6462]">
+          {bootstrap
+            ? `${bootstrap.role_title} · ${bootstrap.duration_minutes} min with ${bootstrap.interviewer_name} (AI)`
+            : "Preparing your structured live conversation…"}
+        </p>
+
+        {/* Smooth 2-second progress line */}
+        <div className="mt-8 h-[3px] w-56 overflow-hidden rounded-full bg-[#E2E4E0]">
+          <div className="animate-splash-fill h-full w-full rounded-full bg-[#254EDB]" />
+        </div>
+      </div>
+
+      {/* Bottom cue */}
+      <p className="animate-splash-rise font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#747A78]">
+        Audio &amp; Privacy Check Next · Human-Reviewed Evaluation
+      </p>
+    </div>
+  ) : null;
+
   // --- LOADING / ERROR ---
   if (screen === "loading") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0E1014] text-white">
-        <p className="font-mono text-xs uppercase tracking-widest text-[#9AA4B2]">
-          Preparing interview room…
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] text-[#171918]">
+        {splashOverlay}
+        {!showSplash && (
+          <p className="font-mono text-xs uppercase tracking-widest text-[#747A78]">
+            Preparing interview room…
+          </p>
+        )}
       </div>
     );
   }
@@ -724,6 +796,7 @@ function CandidateRoomContent() {
   if (screen === "precheck") {
     return (
       <div className="min-h-screen bg-[#0E1014] text-white">
+        {splashOverlay}
         <header className="mx-auto flex h-16 max-w-6xl items-center justify-between border-b border-white/[0.08] px-4 sm:px-8">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#5B6CFF] text-white shadow-md">
@@ -1682,9 +1755,9 @@ export default function CandidateRoomPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#0E1014] text-white">
-          <p className="font-mono text-xs uppercase tracking-widest text-[#9AA4B2]">
-            Loading interview room…
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#F7F7F5] text-[#171918]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#254EDB]">
+            Clarivox · Round 1 Interview
           </p>
         </div>
       }
