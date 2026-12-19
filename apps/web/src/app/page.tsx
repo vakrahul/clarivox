@@ -363,6 +363,7 @@ export default function RecruiterSetupPage() {
         role_title: roleTitle.trim(),
         role_context: roleContext.trim(),
         candidate_name: candidateName.trim(),
+        candidate_email: "",
         interviewer_name: interviewerName.trim() || "Ananya",
         voice_name: voiceName,
         language_code: languageCode,
