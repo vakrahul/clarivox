@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
   ArrowUpRight,
   Check,
+  CheckCircle2,
+  Clock,
   Copy,
   FileText,
   Globe,
   Loader2,
+  Mic,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -24,32 +28,143 @@ import {
 } from "@/lib/api";
 import { Navbar } from "@/components/Navbar";
 
-const DEFAULT_RUBRIC: RubricCriterion[] = [
+interface RolePreset {
+  id: string;
+  label: string;
+  roleTitle: string;
+  roleContext: string;
+  durationMinutes: number;
+  questionCount: number;
+  rubric: RubricCriterion[];
+}
+
+const ROLE_PRESETS: RolePreset[] = [
   {
-    id: "sys_design",
-    name: "Distributed Systems & Scale",
-    description: "Stateless architecture, concurrency bottlenecks, failure isolation, backpressure.",
-    weight: 35,
+    id: "fullstack_ai",
+    label: "Full-Stack + AI Engineer",
+    roleTitle: "Full-Stack + AI Engineer",
+    roleContext:
+      "Designing low-latency real-time voice applications, scalable backend orchestration, and reliable AI evaluation pipelines.",
+    durationMinutes: 10,
+    questionCount: 4,
+    rubric: [
+      {
+        id: "sys_design",
+        name: "Distributed Systems & Scale",
+        description:
+          "Stateless architecture, concurrency bottlenecks, failure isolation, and backpressure.",
+        weight: 35,
+      },
+      {
+        id: "realtime_ai",
+        name: "Real-Time AI & Voice Engineering",
+        description:
+          "Streaming pipelines, latency budgets, interruption handling, and grounding guardrails.",
+        weight: 35,
+      },
+      {
+        id: "prod_rigor",
+        name: "Production Execution & Trade-offs",
+        description:
+          "Pragmatic scoping, observability, testing, and clear articulation of engineering trade-offs.",
+        weight: 30,
+      },
+    ],
   },
   {
-    id: "realtime_ai",
-    name: "Real-Time AI & Voice Engineering",
-    description: "Streaming pipelines, latency budgets, interruption handling, grounding & guardrails.",
-    weight: 35,
+    id: "senior_backend",
+    label: "Senior Backend Engineer",
+    roleTitle: "Senior Backend Engineer",
+    roleContext:
+      "High-throughput APIs, database modeling, distributed messaging, and resilient multi-region services.",
+    durationMinutes: 12,
+    questionCount: 4,
+    rubric: [
+      {
+        id: "arch",
+        name: "System Architecture & Data Modeling",
+        description: "Schema design, indexing, partitioning, and consistency trade-offs.",
+        weight: 40,
+      },
+      {
+        id: "reliability",
+        name: "Reliability & Failure Recovery",
+        description: "Retries, idempotency, backpressure, circuit breakers, and incident debugging.",
+        weight: 35,
+      },
+      {
+        id: "ownership",
+        name: "Execution & Code Quality",
+        description: "Testing rigor, observability, safe rollouts, and pragmatic scoping.",
+        weight: 25,
+      },
+    ],
   },
   {
-    id: "prod_rigor",
-    name: "Production Execution & Trade-offs",
-    description: "Pragmatic scoping, observability, testing, and clear articulation of trade-offs.",
-    weight: 30,
+    id: "frontend_react",
+    label: "Frontend Engineer",
+    roleTitle: "Senior Frontend Engineer",
+    roleContext:
+      "Interactive real-time web apps, state management, rendering performance, and accessible enterprise UI.",
+    durationMinutes: 10,
+    questionCount: 4,
+    rubric: [
+      {
+        id: "ui_arch",
+        name: "Component Architecture & State",
+        description: "Clean state boundaries, real-time data synchronization, and maintainability.",
+        weight: 40,
+      },
+      {
+        id: "perf",
+        name: "Web Performance & Media",
+        description: "Rendering bottlenecks, streaming/network resilience, and responsive UX.",
+        weight: 35,
+      },
+      {
+        id: "craft",
+        name: "Product Judgment & Testing",
+        description: "Edge-case handling, accessibility, and pragmatic UI engineering trade-offs.",
+        weight: 25,
+      },
+    ],
+  },
+  {
+    id: "swe_intern",
+    label: "SWE Intern",
+    roleTitle: "Software Engineering Intern",
+    roleContext:
+      "Core problem solving, data structures, clean coding fundamentals, and real project ownership.",
+    durationMinutes: 10,
+    questionCount: 3,
+    rubric: [
+      {
+        id: "dsa",
+        name: "Problem Solving & Fundamentals",
+        description: "Algorithmic reasoning, complexity trade-offs, and handling edge cases cleanly.",
+        weight: 40,
+      },
+      {
+        id: "project_depth",
+        name: "Hands-On Project Depth",
+        description: "Clear ownership of design choices, debugging challenges, and lessons learned.",
+        weight: 35,
+      },
+      {
+        id: "collab",
+        name: "Engineering Clarity & Learning",
+        description: "Structured technical communication, testing habits, and receptiveness to probes.",
+        weight: 25,
+      },
+    ],
   },
 ];
 
 const REGIONS = [
-  { code: "ap-south-1", label: "India — ap-south-1 (DPDP)", lang: "en-IN" },
-  { code: "eu-central-1", label: "Europe — eu-central-1 (GDPR / EU AI Act)", lang: "en-IN" },
-  { code: "us-east-1", label: "United States — us-east-1 (CCPA / LL144)", lang: "en-IN" },
-  { code: "ap-southeast-1", label: "APAC — ap-southeast-1 (PDPA)", lang: "en-IN" },
+  { code: "ap-south-1", label: "India — ap-south-1 (DPDP)" },
+  { code: "us-east-1", label: "United States — us-east-1 (CCPA / LL144)" },
+  { code: "eu-central-1", label: "European Union — eu-central-1 (GDPR / AI Act)" },
+  { code: "ap-southeast-1", label: "Singapore — ap-southeast-1 (PDPA)" },
 ];
 
 const VOICES = [
@@ -60,19 +175,27 @@ const VOICES = [
   { id: "Shivani", label: "Shivani (Warm Soft)" },
 ];
 
+const WEIGHT_BAR_COLORS = [
+  "bg-[#254EDB]",
+  "bg-[#171918]",
+  "bg-[#5E6462]",
+  "bg-[#3B82F6]",
+  "bg-[#94A3B8]",
+  "bg-[#64748B]",
+];
+
 export default function RecruiterSetupPage() {
-  const [roleTitle, setRoleTitle] = useState("Full-Stack + AI Engineer");
-  const [roleContext, setRoleContext] = useState(
-    "Designing low-latency real-time voice applications, scalable backend orchestration, and reliable AI evaluation pipelines."
-  );
+  const [activePresetId, setActivePresetId] = useState<string>(ROLE_PRESETS[0].id);
+  const [roleTitle, setRoleTitle] = useState(ROLE_PRESETS[0].roleTitle);
+  const [roleContext, setRoleContext] = useState(ROLE_PRESETS[0].roleContext);
   const [candidateName, setCandidateName] = useState("");
   const [interviewerName, setInterviewerName] = useState("Ananya");
   const [voiceName, setVoiceName] = useState("Kalpana");
   const [regionCode, setRegionCode] = useState("ap-south-1");
   const [languageCode, setLanguageCode] = useState("en-IN");
-  const [durationMinutes, setDurationMinutes] = useState(10);
-  const [questionCount, setQuestionCount] = useState(4);
-  const [rubric, setRubric] = useState<RubricCriterion[]>(DEFAULT_RUBRIC);
+  const [durationMinutes, setDurationMinutes] = useState(ROLE_PRESETS[0].durationMinutes);
+  const [questionCount, setQuestionCount] = useState(ROLE_PRESETS[0].questionCount);
+  const [rubric, setRubric] = useState<RubricCriterion[]>(ROLE_PRESETS[0].rubric);
 
   // Resume-based questioning state
   const [questionMode, setQuestionMode] = useState<"rubric_only" | "resume_and_rubric">("rubric_only");
@@ -119,10 +242,32 @@ export default function RecruiterSetupPage() {
     };
   }, [loadDashboard]);
 
+  const applyPreset = (preset: RolePreset) => {
+    setActivePresetId(preset.id);
+    setRoleTitle(preset.roleTitle);
+    setRoleContext(preset.roleContext);
+    setDurationMinutes(preset.durationMinutes);
+    setQuestionCount(preset.questionCount);
+    setRubric(preset.rubric.map((c) => ({ ...c })));
+  };
+
   const totalWeight = useMemo(
     () => rubric.reduce((acc, c) => acc + c.weight, 0),
     [rubric]
   );
+
+  const autoBalanceWeights = () => {
+    if (rubric.length === 0) return;
+    const base = Math.floor(100 / rubric.length);
+    let rem = 100 - base * rubric.length;
+    setRubric((prev) =>
+      prev.map((c) => {
+        const extra = rem > 0 ? 1 : 0;
+        if (rem > 0) rem -= 1;
+        return { ...c, weight: base + extra };
+      })
+    );
+  };
 
   const firstQuestionPreview = useMemo(() => {
     if (
@@ -213,22 +358,20 @@ export default function RecruiterSetupPage() {
     try {
       const useResume =
         questionMode === "resume_and_rubric" &&
-        Boolean((parsedResume?.resume_text || resumeRawText).trim());
-
+        (Boolean(parsedResume?.resume_text) || resumeRawText.trim().length >= 20);
       const res = await api.createInterview({
         role_title: roleTitle.trim(),
         role_context: roleContext.trim(),
-        candidate_name: candidateName.trim(),
-        candidate_email: "",
+        candidate_name: candidateName.trim() || undefined,
         interviewer_name: interviewerName.trim() || "Ananya",
-        rubric,
-        duration_minutes: durationMinutes,
-        question_count: questionCount,
+        voice_name: voiceName,
         language_code: languageCode,
         region_code: regionCode,
-        voice_name: voiceName,
+        duration_minutes: durationMinutes,
+        question_count: questionCount,
+        rubric,
         question_mode: useResume ? "resume_and_rubric" : "rubric_only",
-        resume_text: useResume ? (parsedResume?.resume_text || resumeRawText).trim() : "",
+        resume_text: useResume ? parsedResume?.resume_text || resumeRawText.trim() : "",
         resume_summary: useResume ? parsedResume?.resume_summary || "" : "",
         resume_highlights:
           useResume && parsedResume
@@ -256,7 +399,7 @@ export default function RecruiterSetupPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F7F5]">
+    <div className="min-h-screen bg-[#F7F7F5] pb-16">
       <Navbar
         voiceLabel={
           metrics
@@ -266,84 +409,161 @@ export default function RecruiterSetupPage() {
       />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        {/* Editorial Page Header */}
-        <div className="flex flex-col justify-between gap-4 border-b border-[#E2E4E0] pb-6 md:flex-row md:items-end">
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#747A78]">
-              Clarivox · Structured First-Round AI Voice Screening
-            </p>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#171918] sm:text-[28px]">
-              Create a live AI voice interview
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-[14px] text-[#5E6462]">
-              Conduct natural, time-bounded first-round technical screens and review assessments
-              backed by server-verified verbatim quotes—never automatic hiring decisions.
-            </p>
+        {/* Executive Workspace Header */}
+        <header className="pb-6">
+          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-[3px] border border-[#E2E4E0] bg-white px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#5E6462]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#254EDB]" />
+                Clarivox · Round 1 Screening Console
+              </div>
+              <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[#171918] sm:text-[30px]">
+                Configure &amp; launch a live Round 1 interview
+              </h1>
+              <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-[#5E6462]">
+                Run structured, natural first-round technical screens with real-time voice follow-ups
+                and review hiring scorecards grounded in server-verified verbatim quotes.
+              </p>
+            </div>
+
+            {metrics && (
+              <div className="flex shrink-0 items-stretch divide-x divide-[#E2E4E0] rounded-[4px] border border-[#E2E4E0] bg-white font-mono text-[11px] shadow-2xs">
+                <div className="px-4 py-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-[#747A78]">
+                    Completed
+                  </div>
+                  <div className="mt-0.5 text-[15px] font-semibold text-[#171918]">
+                    {metrics.interviews.completed}
+                  </div>
+                </div>
+                <div className="px-4 py-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-[#747A78]">
+                    Voice &amp; Video
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold text-[#166534]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#166534]" />
+                    {metrics.cell.simli_avatar_enabled
+                      ? `HD · ${metrics.cell.tts_voice}`
+                      : metrics.cell.tts_voice}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {metrics && (
-            <div className="grid grid-cols-2 gap-4 rounded-[4px] border border-[#E2E4E0] bg-white px-4 py-2.5 font-mono text-[11px]">
-              <div>
-                <div className="text-[#747A78]">INTERVIEWS COMPLETED</div>
-                <div className="mt-0.5 text-sm font-semibold text-[#171918]">
-                  {metrics.interviews.completed}
+          {/* Subtle 3-Step Workflow Bar */}
+          <div className="mt-6 grid gap-px overflow-hidden rounded-[4px] border border-[#E2E4E0] bg-[#E2E4E0] sm:grid-cols-3">
+            {[
+              {
+                num: "01",
+                title: "Define Role & Fixed Rubric",
+                sub: "Standardized weighted criteria + optional resume context",
+              },
+              {
+                num: "02",
+                title: "Share Round 1 Invite Link",
+                sub: "AI-disclosed live video interview with barge-in & auto-resume",
+              },
+              {
+                num: "03",
+                title: "Review Evidence & Decide",
+                sub: "Clickable verbatim quotes, integrity flags & human audit log",
+              },
+            ].map((step) => (
+              <div key={step.num} className="bg-white px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10.5px] font-semibold text-[#254EDB]">
+                    {step.num}
+                  </span>
+                  <span className="text-[12.5px] font-semibold text-[#171918]">
+                    {step.title}
+                  </span>
                 </div>
+                <p className="mt-0.5 text-[11.5px] text-[#747A78]">{step.sub}</p>
               </div>
-              <div className="border-l border-[#E2E4E0] pl-4">
-                <div className="text-[#747A78]">VOICE &amp; VIDEO</div>
-                <div className="mt-0.5 text-sm font-semibold text-[#166534]">
-                  {metrics.cell.simli_avatar_enabled ? `HD Video · ${metrics.cell.tts_voice}` : metrics.cell.tts_voice}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
+        </header>
 
-        {/* Main Setup Form + Live First-Question Preview */}
-        <form onSubmit={handleCreate} className="mt-8 grid gap-6 lg:grid-cols-12">
+        {/* Main Setup Form + Sticky Session Brief */}
+        <form onSubmit={handleCreate} className="mt-2 grid gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-8">
-            {/* Block 1: Role & Candidate */}
-            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5">
-              <div className="flex items-center justify-between border-b border-[#EFEFED] pb-3">
-                <h2 className="text-[14px] font-semibold text-[#171918]">1. Role & Persona</h2>
-                <span className="font-mono text-[11px] text-[#747A78]">REQUIRED</span>
+            {/* Block 01: Role & Interview Context */}
+            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFED] pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#171918] font-mono text-[10px] font-semibold text-white">
+                    01
+                  </span>
+                  <h2 className="text-[14px] font-semibold text-[#171918]">
+                    Role &amp; Candidate Context
+                  </h2>
+                </div>
+                <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#747A78]">
+                  Quick Templates
+                </span>
+              </div>
+
+              {/* One-Click Role Presets */}
+              <div className="mt-3.5 flex flex-wrap gap-1.5">
+                {ROLE_PRESETS.map((preset) => {
+                  const active = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className={`rounded-[3px] border px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                        active
+                          ? "border-[#254EDB] bg-[#EFF6FF] text-[#1E40AF]"
+                          : "border-[#E2E4E0] bg-[#FAF9F7] text-[#5E6462] hover:border-[#C9CCC6] hover:text-[#171918]"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-1">
                   <label className="block text-[12px] font-medium text-[#5E6462]">
                     Role title
                   </label>
                   <input
                     required
                     value={roleTitle}
-                    onChange={(e) => setRoleTitle(e.target.value)}
+                    onChange={(e) => {
+                      setRoleTitle(e.target.value);
+                      setActivePresetId("custom");
+                    }}
                     placeholder="e.g. Senior Backend Engineer"
-                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[14px] text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[13.5px] text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-1">
                   <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Technical scope & focus areas
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={roleContext}
-                    onChange={(e) => setRoleContext(e.target.value)}
-                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[13px] text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Candidate name (optional — used only to greet the candidate)
+                    Candidate name{" "}
+                    <span className="font-normal text-[#747A78]">(optional greeting)</span>
                   </label>
                   <input
                     value={candidateName}
                     onChange={(e) => setCandidateName(e.target.value)}
                     placeholder="e.g. Aarav Sharma"
-                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[13px] text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[13.5px] text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[12px] font-medium text-[#5E6462]">
+                    Technical scope &amp; focus areas
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={roleContext}
+                    onChange={(e) => setRoleContext(e.target.value)}
+                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-3 py-2 text-[13px] leading-relaxed text-[#171918] focus:border-[#254EDB] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
@@ -353,10 +573,10 @@ export default function RecruiterSetupPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[12.5px] font-semibold text-[#171918]">
-                      Question Source Strategy
+                      Interview Grounding Mode
                     </p>
                     <p className="text-[11.5px] text-[#747A78]">
-                      Standardized role rubric or personalized deep-dives from the candidate&apos;s resume.
+                      Use a standardized role screen or tailor follow-ups to the candidate&apos;s resume.
                     </p>
                   </div>
                   <div className="inline-flex rounded-[4px] border border-[#D8DBD6] bg-[#F2F3F0] p-0.5 text-[12px]">
@@ -369,7 +589,7 @@ export default function RecruiterSetupPage() {
                           : "text-[#5E6462] hover:text-[#171918]"
                       }`}
                     >
-                      Role + Rubric Only
+                      Standardized Role
                     </button>
                     <button
                       type="button"
@@ -467,7 +687,7 @@ export default function RecruiterSetupPage() {
                         {parsedResume.probe_hooks.length > 0 && (
                           <div className="border-t border-[#EFEFED] pt-2">
                             <p className="font-mono text-[10px] uppercase text-[#747A78]">
-                              Targeted Questions Ananya Will Probe
+                              Targeted Areas Ananya Will Probe
                             </p>
                             <ul className="mt-1 space-y-1 text-[12px] text-[#5E6462]">
                               {parsedResume.probe_hooks.slice(0, 3).map((hook, idx) => (
@@ -483,26 +703,56 @@ export default function RecruiterSetupPage() {
               </div>
             </section>
 
-            {/* Block 2: Criteria & Weights */}
-            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5">
-              <div className="flex items-center justify-between border-b border-[#EFEFED] pb-3">
-                <div>
-                  <h2 className="text-[14px] font-semibold text-[#171918]">
-                    2. Fixed Evaluation Rubric
-                  </h2>
-                  <p className="mt-0.5 text-[12px] text-[#747A78]">
-                    Evaluator scores only these criteria with verbatim quotes; accents and style are ignored.
-                  </p>
+            {/* Block 02: Fixed Evaluation Rubric */}
+            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFED] pb-3.5">
+                <div className="flex items-start gap-2.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] bg-[#171918] font-mono text-[10px] font-semibold text-white">
+                    02
+                  </span>
+                  <div>
+                    <h2 className="text-[14px] font-semibold text-[#171918]">
+                      Fixed Evaluation Rubric
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-[#747A78]">
+                      Scored strictly via server-verified verbatim quotes; accents and speaking style are ignored.
+                    </p>
+                  </div>
                 </div>
-                <span
-                  className={`rounded-[3px] px-2 py-0.5 font-mono text-[11px] font-medium ${
-                    totalWeight === 100
-                      ? "bg-[#ECFDF5] text-[#166534]"
-                      : "bg-[#FFFBEB] text-[#92400E]"
-                  }`}
-                >
-                  Total {totalWeight}%
-                </span>
+                <div className="flex items-center gap-2">
+                  {totalWeight !== 100 && (
+                    <button
+                      type="button"
+                      onClick={autoBalanceWeights}
+                      className="rounded-[3px] border border-[#D8DBD6] bg-[#FAF9F7] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[#171918] hover:bg-[#EFEFED]"
+                    >
+                      Rebalance
+                    </button>
+                  )}
+                  <span
+                    className={`rounded-[3px] px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                      totalWeight === 100
+                        ? "bg-[#ECFDF5] text-[#166534]"
+                        : "bg-[#FFFBEB] text-[#92400E]"
+                    }`}
+                  >
+                    Total {totalWeight}%
+                  </span>
+                </div>
+              </div>
+
+              {/* Proportional Visual Weight Allocation Bar */}
+              <div className="mt-3.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[#EFEFED]">
+                {rubric.map((crit, idx) => (
+                  <div
+                    key={crit.id}
+                    className={`${WEIGHT_BAR_COLORS[idx % WEIGHT_BAR_COLORS.length]} transition-all duration-200`}
+                    style={{
+                      width: `${totalWeight > 0 ? (crit.weight / totalWeight) * 100 : 0}%`,
+                    }}
+                    title={`${crit.name}: ${crit.weight}%`}
+                  />
+                ))}
               </div>
 
               <div className="mt-4 space-y-3">
@@ -512,6 +762,11 @@ export default function RecruiterSetupPage() {
                     className="rounded-[4px] border border-[#E6E8E4] bg-[#FAF9F7] p-3.5"
                   >
                     <div className="flex flex-wrap items-center gap-3">
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-[2px] ${
+                          WEIGHT_BAR_COLORS[idx % WEIGHT_BAR_COLORS.length]
+                        }`}
+                      />
                       <input
                         required
                         value={crit.name}
@@ -567,21 +822,26 @@ export default function RecruiterSetupPage() {
               )}
             </section>
 
-            {/* Block 3: Session, Voice & Regional Settings */}
-            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5">
-              <div className="flex items-center justify-between border-b border-[#EFEFED] pb-3">
-                <h2 className="text-[14px] font-semibold text-[#171918]">
-                  3. Time Budget, Female Voice & Region
-                </h2>
-                <span className="flex items-center gap-1 font-mono text-[11px] text-[#747A78]">
-                  <Globe className="h-3 w-3" /> DATA PINNING
+            {/* Block 03: Session Timing, Voice & Data Residency */}
+            <section className="rounded-[4px] border border-[#E2E4E0] bg-white p-5 shadow-2xs">
+              <div className="flex items-center justify-between border-b border-[#EFEFED] pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#171918] font-mono text-[10px] font-semibold text-white">
+                    03
+                  </span>
+                  <h2 className="text-[14px] font-semibold text-[#171918]">
+                    Session Timing, Voice &amp; Data Residency
+                  </h2>
+                </div>
+                <span className="flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-wider text-[#747A78]">
+                  <Globe className="h-3 w-3" /> Regional Pinning
                 </span>
               </div>
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Duration (min)
+                    Duration
                   </label>
                   <select
                     value={durationMinutes}
@@ -598,7 +858,7 @@ export default function RecruiterSetupPage() {
 
                 <div>
                   <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Questions
+                    Topics
                   </label>
                   <select
                     value={questionCount}
@@ -607,7 +867,7 @@ export default function RecruiterSetupPage() {
                   >
                     {[3, 4, 5, 6, 8].map((q) => (
                       <option key={q} value={q}>
-                        {q} questions
+                        {q} topics
                       </option>
                     ))}
                   </select>
@@ -664,7 +924,7 @@ export default function RecruiterSetupPage() {
 
                 <div className="sm:col-span-2">
                   <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Interviewer persona name
+                    Interviewer Persona Name
                   </label>
                   <input
                     value={interviewerName}
@@ -676,58 +936,107 @@ export default function RecruiterSetupPage() {
             </section>
           </div>
 
-          {/* Right Column: Live First-Question Preview & Link Output */}
+          {/* Right Column: Sticky Live Session Brief & Link Generator */}
           <aside className="space-y-4 lg:col-span-4">
             <div className="sticky top-20 space-y-4">
-              <div className="rounded-[4px] border border-[#E2E4E0] bg-white p-5">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-[#747A78]">
-                    Opening Question Preview
-                  </span>
-                  <Sparkles className="h-3.5 w-3.5 text-[#254EDB]" />
-                </div>
-                <p className="mt-3 border-l-2 border-[#254EDB] pl-3 text-[13.5px] leading-relaxed text-[#171918]">
-                  &ldquo;{firstQuestionPreview}&rdquo;
-                </p>
-                <div className="mt-4 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#5E6462]">
-                  <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
-                    AI Disclosure Included
-                  </span>
-                  <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
-                    Max 2 Probes / Q
-                  </span>
-                  <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
-                    HD Video + {voiceName}
-                  </span>
-                  {questionMode === "resume_and_rubric" && (
-                    <span className="rounded-[3px] bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#254EDB]">
-                      Resume-Grounded
+              <div className="overflow-hidden rounded-[4px] border border-[#E2E4E0] bg-white shadow-2xs">
+                {/* Compact Dark Header Strip */}
+                <div className="flex items-center justify-between bg-[#171918] px-4 py-3 text-white">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                    <span className="font-mono text-[11px] font-medium uppercase tracking-wider">
+                      Round 1 Session Brief
                     </span>
-                  )}
+                  </div>
+                  <span className="flex items-center gap-1 font-mono text-[10.5px] text-white/70">
+                    <Clock className="h-3 w-3" />
+                    {durationMinutes}m · {questionCount} topics
+                  </span>
                 </div>
 
-                {error && (
-                  <p className="mt-3 rounded-[4px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[12px] text-[#991B1B]">
-                    {error}
-                  </p>
-                )}
+                <div className="p-5">
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="font-semibold text-[#171918]">
+                      {interviewerName || "Ananya"} (AI Interviewer)
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#5E6462]">
+                      <Mic className="h-3 w-3 text-[#254EDB]" />
+                      {voiceName}
+                    </span>
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="mt-5 w-full rounded-[4px] bg-[#254EDB] px-4 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#1C3FB8] disabled:opacity-50"
-                >
-                  {submitting ? "Generating tokenized link…" : "Generate Interview Link"}
-                </button>
+                  <p className="mt-3 border-l-2 border-[#254EDB] bg-[#FAF9F7] py-2.5 pl-3 pr-2.5 text-[13px] leading-relaxed text-[#171918]">
+                    &ldquo;{firstQuestionPreview}&rdquo;
+                  </p>
+
+                  {/* Built-in Candidate & Fairness Safeguards */}
+                  <ul className="mt-4 space-y-1.5 border-t border-[#EFEFED] pt-3.5 text-[12px] text-[#5E6462]">
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#166534]" />
+                      Explicit AI disclosure &amp; consent before recording
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#166534]" />
+                      Natural self-intro, barge-in &amp; refresh recovery
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#166534]" />
+                      Verbatim quote check · human-only hiring decision
+                    </li>
+                  </ul>
+
+                  <div className="mt-3.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#5E6462]">
+                    <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
+                      Max 2 Probes / Topic
+                    </span>
+                    <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
+                      HD Video + {voiceName}
+                    </span>
+                    {questionMode === "resume_and_rubric" && (
+                      <span className="rounded-[3px] bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#254EDB]">
+                        Resume-Grounded
+                      </span>
+                    )}
+                  </div>
+
+                  {error && (
+                    <p className="mt-3 rounded-[4px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-[12px] text-[#991B1B]">
+                      {error}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[4px] bg-[#254EDB] px-4 py-2.5 text-[13.5px] font-medium text-white transition-colors hover:bg-[#1C3FB8] disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Generating invite link…
+                      </>
+                    ) : (
+                      <>
+                        Generate Interview Link
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               {createdResult && (
-                <div className="rounded-[4px] border border-[#254EDB]/40 bg-white p-5">
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-[#166534]">
-                    Interview Link Ready
-                  </p>
+                <div className="rounded-[4px] border border-[#254EDB]/40 bg-white p-5 shadow-2xs">
+                  <div className="flex items-center justify-between">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#166534]">
+                      Round 1 Link Ready
+                    </p>
+                    <span className="rounded-[3px] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[10px] text-[#166534]">
+                      Tokenized
+                    </span>
+                  </div>
                   <div className="mt-2.5 flex items-center gap-2 rounded-[4px] border border-[#E2E4E0] bg-[#F7F7F5] px-2.5 py-2 font-mono text-[12px] text-[#171918]">
-                    <span className="truncate flex-1">{createdResult.candidate_path}</span>
+                    <span className="flex-1 truncate">{createdResult.candidate_path}</span>
                     <button
                       type="button"
                       onClick={() => copyCandidateUrl(createdResult.candidate_path, "created")}
@@ -750,7 +1059,7 @@ export default function RecruiterSetupPage() {
                       href={createdResult.candidate_path}
                       className="inline-flex items-center justify-center gap-1 rounded-[4px] bg-[#171918] px-3 py-2 text-[12.5px] font-medium text-white hover:bg-[#2E3230]"
                     >
-                      Open Candidate Room
+                      Open Room
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
                     <Link
@@ -766,31 +1075,43 @@ export default function RecruiterSetupPage() {
           </aside>
         </form>
 
-        {/* Recent Interviews Table */}
-        <section className="mt-10 rounded-[4px] border border-[#E2E4E0] bg-white">
-          <div className="flex items-center justify-between border-b border-[#EFEFED] px-5 py-3.5">
-            <h2 className="text-[14px] font-semibold text-[#171918]">
-              Recent Interviews ({interviews.length})
-            </h2>
-            <span className="font-mono text-[11px] text-[#747A78]">
-              CLICK REVIEW FOR EVIDENCE & AUDIT LOG
+        {/* Recent Interviews Pipeline Table */}
+        <section className="mt-10 rounded-[4px] border border-[#E2E4E0] bg-white shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFED] px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[14px] font-semibold text-[#171918]">
+                Recent Interviews
+              </h2>
+              <span className="rounded-[3px] bg-[#F2F3F0] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#5E6462]">
+                {interviews.length}
+              </span>
+            </div>
+            <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#747A78]">
+              Click Review for Verbatim Evidence &amp; Audit Log
             </span>
           </div>
 
           {interviews.length === 0 ? (
-            <div className="px-5 py-10 text-center text-[13px] text-[#747A78]">
-              No interviews created yet. Generate your first link above to begin.
+            <div className="px-5 py-12 text-center">
+              <p className="text-[13.5px] font-medium text-[#171918]">
+                No interviews created yet
+              </p>
+              <p className="mt-1 text-[12.5px] text-[#747A78]">
+                Select a role preset above and click{" "}
+                <strong className="text-[#171918]">Generate Interview Link</strong> to launch your
+                first Round 1 screen.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px]">
                 <thead className="border-b border-[#EFEFED] bg-[#FAF9F7] font-mono text-[11px] uppercase text-[#747A78]">
                   <tr>
-                    <th className="px-5 py-2.5 font-medium">Candidate & Role</th>
+                    <th className="px-5 py-2.5 font-medium">Candidate &amp; Role</th>
                     <th className="px-4 py-2.5 font-medium">Status</th>
                     <th className="px-4 py-2.5 font-medium">AI Advisory</th>
                     <th className="px-4 py-2.5 font-medium">Human Decision</th>
-                    <th className="px-4 py-2.5 font-medium">Quality</th>
+                    <th className="px-4 py-2.5 font-medium">Conversation Quality</th>
                     <th className="px-5 py-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
@@ -834,7 +1155,7 @@ export default function RecruiterSetupPage() {
                       <td className="px-4 py-3 font-mono text-[11px]">
                         {iv.human_decision ? (
                           <span
-                            className={`rounded-[3px] px-2 py-0.5 uppercase font-semibold ${
+                            className={`rounded-[3px] px-2 py-0.5 font-semibold uppercase ${
                               iv.human_decision === "Advance"
                                 ? "bg-[#ECFDF5] text-[#166534]"
                                 : "bg-[#FEF2F2] text-[#991B1B]"
