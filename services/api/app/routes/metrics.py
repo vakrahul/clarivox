@@ -29,11 +29,16 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
 
 
 def _load_benchmark_json() -> dict[str, Any] | None:
-    candidates = [
-        Path(__file__).resolve().parents[4] / "loadtest" / "results.json",
-        Path("loadtest/results.json"),
-        Path(__file__).resolve().parents[1] / "data" / "loadtest_results.json",
-    ]
+    resolved = Path(__file__).resolve()
+    candidates: list[Path] = []
+    if len(resolved.parents) > 4:
+        candidates.append(resolved.parents[4] / "loadtest" / "results.json")
+    candidates.extend(
+        [
+            Path("loadtest/results.json"),
+            resolved.parents[1] / "data" / "loadtest_results.json",
+        ]
+    )
     for path in candidates:
         if path.exists():
             try:
