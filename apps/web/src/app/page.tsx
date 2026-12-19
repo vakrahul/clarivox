@@ -125,21 +125,18 @@ export default function RecruiterSetupPage() {
   );
 
   const firstQuestionPreview = useMemo(() => {
-    const first = rubric[0]?.name || "System Architecture";
-    if (questionMode === "resume_and_rubric" && parsedResume?.probe_hooks?.length) {
-      return `Hi${candidateName ? ` ${candidateName}` : ""}, I'm ${interviewerName}, an AI interviewer conducting your first-round video screen for the ${roleTitle || "Engineering"} role. I've reviewed the technical projects on your resume — starting with ${first}, ${parsedResume.probe_hooks[0]}`;
+    if (
+      questionMode === "resume_and_rubric" &&
+      (parsedResume?.probe_hooks?.length || resumeRawText.trim().length >= 20)
+    ) {
+      return `Hi${candidateName ? ` ${candidateName}` : ""}, I'm ${interviewerName}, an AI interviewer conducting your first-round video conversation for the ${roleTitle || "Engineering"} role. I've looked over your resume — to get us started, could you briefly introduce yourself and tell me about the project you've been most proud of recently?`;
     }
-    if (questionMode === "resume_and_rubric" && resumeRawText.trim().length >= 20) {
-      return `Hi${candidateName ? ` ${candidateName}` : ""}, I'm ${interviewerName}, an AI interviewer conducting your first-round video screen for the ${roleTitle || "Engineering"} role. I've reviewed your resume — starting with ${first}, could you walk me through one of the production systems you listed and the hardest architectural trade-off you owned?`;
-    }
-    return `Hi${candidateName ? ` ${candidateName}` : ""}, I'm ${interviewerName}, an AI interviewer conducting your first-round video screen for the ${roleTitle || "Engineering"} role. We have about ${durationMinutes} minutes across ${questionCount} focused topics. Starting with ${first}, could you walk me through a system or feature you designed end-to-end and the hardest trade-off you had to make?`;
+    return `Hi${candidateName ? ` ${candidateName}` : ""}, I'm ${interviewerName}, an AI interviewer conducting your first-round video conversation for the ${roleTitle || "Engineering"} role. We have about ${durationMinutes} minutes together — to kick things off, could you briefly introduce yourself and share what you've been building recently?`;
   }, [
     candidateName,
     interviewerName,
     roleTitle,
     durationMinutes,
-    questionCount,
-    rubric,
     questionMode,
     parsedResume,
     resumeRawText,

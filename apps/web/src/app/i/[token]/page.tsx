@@ -12,6 +12,8 @@ import {
   MessageSquareText,
   Mic,
   MicOff,
+  MonitorOff,
+  MonitorUp,
   MoreVertical,
   PhoneOff,
   RefreshCw,
@@ -96,6 +98,7 @@ function CandidateRoomContent() {
   // Live Google Meet x Studio video call state
   const [agentState, setAgentState] = useState<AgentState>("thinking");
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "reconnecting">("connecting");
+  const [screenSharing, setScreenSharing] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
   const [drawerMode, setDrawerMode] = useState<DrawerMode>("none");
   const [showDetailsPopover, setShowDetailsPopover] = useState(false);
@@ -104,7 +107,6 @@ function CandidateRoomContent() {
 
   const [questionIndex, setQuestionIndex] = useState(0);
   const [questionCount, setQuestionCount] = useState(4);
-  const [currentCriterion, setCurrentCriterion] = useState("");
   const [durationSec, setDurationSec] = useState(600);
   const [remainingSec, setRemainingSec] = useState(600);
   const [currentQuestionText, setCurrentQuestionText] = useState("");
@@ -139,6 +141,8 @@ function CandidateRoomContent() {
   const camStreamRef = useRef<MediaStream | null>(null);
   const precheckVideoRef = useRef<HTMLVideoElement | null>(null);
   const liveSelfVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const micRef = useRef<PcmMicCapture | null>(null);
@@ -216,9 +220,58 @@ function CandidateRoomContent() {
     }
   }, [cameraEnabled, bindCameraStream, startCamera]);
 
+  const stopScreenShare = useCallback(() => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+    }
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+    }
+    setScreenSharing(false);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "screen_share_state", active: false }));
+    }
+  }, []);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (screenSharing) {
+      stopScreenShare();
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        return;
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      screenStreamRef.current = stream;
+      const [track] = stream.getVideoTracks();
+      if (track) {
+        track.onended = () => {
+          stopScreenShare();
+        };
+      }
+      setScreenSharing(true);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: "screen_share_state", active: true }));
+      }
+    } catch {
+      // Candidate cancelled browser screen picker
+    }
+  }, [screenSharing, stopScreenShare]);
+
+  useEffect(() => {
+    if (screenSharing && screenVideoRef.current && screenStreamRef.current) {
+      screenVideoRef.current.srcObject = screenStreamRef.current;
+    }
+  }, [screenSharing]);
+
   useEffect(() => {
     bindCameraStream();
-  }, [screen, cameraEnabled, cameraReady, bindCameraStream]);
+  }, [screen, cameraEnabled, cameraReady, screenSharing, bindCameraStream]);
 
   const handleSimliReadyChange = useCallback((active: boolean) => {
     playerRef.current?.setMuted(active);
@@ -257,8 +310,9 @@ function CandidateRoomContent() {
     micRef.current = null;
     playerRef.current?.dispose();
     playerRef.current = null;
+    stopScreenShare();
     stopCamera();
-  }, [stopCamera]);
+  }, [stopCamera, stopScreenShare]);
 
   useEffect(() => {
     return () => {
@@ -275,7 +329,9 @@ function CandidateRoomContent() {
     ) {
       return;
     }
-    const url = `${WS_BASE}/ws/interview/${token}`;
+    const url = debugMode
+      ? `${WS_BASE}/ws/interview/${token}?debug=1`
+      : `${WS_BASE}/ws/interview/${token}`;
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
@@ -307,7 +363,6 @@ function CandidateRoomContent() {
           case "session_state": {
             setQuestionIndex(msg.question_index ?? 0);
             setQuestionCount(msg.question_count ?? 4);
-            setCurrentCriterion(msg.current_criterion ?? "");
             setDurationSec(msg.duration_sec ?? 600);
             setRemainingSec(msg.remaining_sec ?? 600);
             setReconnectsCount(msg.reconnects_count ?? 0);
@@ -359,7 +414,6 @@ function CandidateRoomContent() {
             }
             if (typeof msg.question_index === "number") setQuestionIndex(msg.question_index);
             if (typeof msg.remaining_sec === "number") setRemainingSec(msg.remaining_sec);
-            if (msg.current_criterion) setCurrentCriterion(msg.current_criterion);
             setCandidateCaption("");
             break;
           }
@@ -423,7 +477,7 @@ function CandidateRoomContent() {
     ws.onerror = () => {
       ws.close();
     };
-  }, [token, stopLiveResources]);
+  }, [token, debugMode, stopLiveResources]);
 
   const startLiveMic = useCallback(async () => {
     if (micRef.current) return;
@@ -800,7 +854,7 @@ function CandidateRoomContent() {
                 </p>
                 <p>
                   • <strong className="text-white">Audio only is transcribed</strong> starting after you click Join.{" "}
-                  <strong className="text-white">Your camera video is local-only and is NOT recorded or stored.</strong>
+                  <strong className="text-white">Your camera and screen share stay local in your browser and are NOT recorded or stored.</strong>
                 </p>
                 <p className="text-[#CBD5E1]">
                   • No automated hiring decision is made. A human hiring manager reviews the verified transcript.
@@ -936,15 +990,11 @@ function CandidateRoomContent() {
           <div className="hidden min-w-0 items-center gap-1.5 truncate text-[13px] text-[#CBD5E1] sm:flex">
             <span className="font-medium text-[#E2E8F0]">{bootstrap.role_title}</span>
             <span className="text-white/40">·</span>
-            <span className="font-mono text-[12.5px] text-white">
-              Q{currentQHuman}/{questionCount}
+            <span className="font-mono text-[12px] text-[#E2E8F0]">
+              {turns.length <= 1
+                ? "Introduction"
+                : `Topic ${currentQHuman} of ${questionCount}`}
             </span>
-            {currentCriterion && (
-              <>
-                <span className="text-white/40">—</span>
-                <span className="truncate text-[#E2E8F0]">{currentCriterion}</span>
-              </>
-            )}
           </div>
         </div>
 
@@ -1024,88 +1074,147 @@ function CandidateRoomContent() {
         </div>
       )}
 
-      {/* CENTERED GOOGLE MEET VIDEO STAGE (clean dark margins, natural 16:9 HD framing) */}
+      {/* CENTERED GOOGLE MEET VIDEO STAGE (supports live Screen Share without dropping Avatar WebRTC) */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center gap-4 overflow-hidden px-4 py-4 sm:px-8 sm:py-5">
         {/* Centered Meet-proportioned Video Stage Container */}
-        <div className="relative flex h-full min-h-0 w-full max-w-[1140px] flex-1 items-center justify-center">
-          <div className="relative aspect-video max-h-full w-full max-w-full overflow-hidden rounded-[14px]">
-            <SimliAvatarStage
-              ref={simliRef}
-              token={token}
-              interviewerName={bootstrap.interviewer_name}
-              agentState={agentState}
-              audioLevel={waveLevel}
-              preferredProvider={preferredAvatar}
-              onSimliReadyChange={handleSimliReadyChange}
-              onAvatarSettled={handleAvatarSettled}
-            />
+        <div
+          className={`relative flex h-full min-h-0 w-full flex-1 items-center justify-center gap-4 ${
+            screenSharing ? "max-w-[1360px] flex-col lg:flex-row" : "max-w-[1140px]"
+          }`}
+        >
+          {/* Shared Screen Presentation Stage (visible only while presenting) */}
+          {screenSharing && (
+            <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] border border-[#5B6CFF]/45 bg-[#0A0C10] shadow-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-white/10 bg-[#141824] px-3.5 py-2 text-xs">
+                <div className="flex items-center gap-2 font-medium text-[#E2E8F0]">
+                  <MonitorUp className="h-3.5 w-3.5 text-[#818CF8]" />
+                  <span>You are presenting your screen</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={stopScreenShare}
+                  className="rounded-full bg-[#EA4335] px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#D33426]"
+                >
+                  Stop presenting
+                </button>
+              </div>
+              <div className="relative flex min-h-0 flex-1 items-center justify-center bg-black">
+                <video
+                  ref={screenVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            </div>
+          )}
 
-            {/* Bottom-Center Subtitle Overlay */}
-            {showCaptions && (
-              <div className="pointer-events-none absolute inset-x-4 bottom-3.5 z-10 flex justify-center sm:px-44">
-                <div className="w-full max-w-xl rounded-[10px] border border-white/12 bg-[#141720]/90 px-4 py-2.5 shadow-2xl backdrop-blur-md">
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 shrink-0 rounded-[4px] bg-[#5B6CFF] px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
-                      {bootstrap.interviewer_name} (AI)
-                    </span>
-                    <p className="text-[13px] leading-relaxed text-[#F1F5F9] sm:text-[13.5px]">
-                      {currentQuestionText || "Preparing your opening question…"}
-                    </p>
-                  </div>
+          {/* Avatar + Self-View Container (keeps SimliAvatarStage mounted cleanly across layout switches!) */}
+          <div
+            className={
+              screenSharing
+                ? "flex w-full shrink-0 flex-row gap-3 lg:h-full lg:w-72 lg:flex-col lg:justify-center"
+                : "relative flex h-full min-h-0 w-full items-center justify-center"
+            }
+          >
+            <div
+              className={`relative aspect-video overflow-hidden rounded-[14px] ${
+                screenSharing ? "w-1/2 lg:w-full" : "max-h-full w-full max-w-full"
+              }`}
+            >
+              <SimliAvatarStage
+                ref={simliRef}
+                token={token}
+                interviewerName={bootstrap.interviewer_name}
+                agentState={agentState}
+                audioLevel={waveLevel}
+                preferredProvider={preferredAvatar}
+                onSimliReadyChange={handleSimliReadyChange}
+                onAvatarSettled={handleAvatarSettled}
+              />
 
-                  {candidateCaption && (
-                    <div className="mt-1.5 flex items-start gap-2.5 border-t border-white/10 pt-1.5">
-                      <span className="mt-0.5 shrink-0 rounded-[4px] bg-[#15803D] px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
-                        You
+              {/* Bottom-Center Subtitle Overlay */}
+              {showCaptions && !screenSharing && (
+                <div className="pointer-events-none absolute inset-x-4 bottom-3.5 z-10 flex justify-center sm:px-44">
+                  <div className="w-full max-w-xl rounded-[10px] border border-white/12 bg-[#141720]/90 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+                    <div className="flex items-start gap-2.5">
+                      <span className="mt-0.5 shrink-0 rounded-[4px] bg-[#5B6CFF] px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                        {bootstrap.interviewer_name} (AI)
                       </span>
-                      <p className="text-[12.5px] leading-snug text-[#CBD5E1]">
-                        {candidateCaption}
+                      <p className="text-[13px] leading-relaxed text-[#F1F5F9] sm:text-[13.5px]">
+                        {currentQuestionText || `Connecting with ${bootstrap.interviewer_name}…`}
                       </p>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
 
-          {/* Google Meet Style Floating Bottom-Right Self-View Tile */}
-          <div
-            className={`absolute bottom-3 right-3 z-20 aspect-video w-40 overflow-hidden rounded-[12px] border bg-[#161920] shadow-2xl transition-all sm:w-52 md:w-56 ${
-              candidateSpeaking && !isMuted
-                ? "border-emerald-400/80 ring-2 ring-emerald-400/40"
-                : "border-white/20"
-            }`}
-          >
-            <video
-              ref={liveSelfVideoRef}
-              autoPlay
-              playsInline
-              muted
-              className={`h-full w-full scale-x-[-1] object-cover transition-opacity duration-200 ${
-                cameraEnabled && cameraReady ? "opacity-100" : "opacity-0"
-              }`}
-            />
-            {(!cameraEnabled || !cameraReady) && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191D26] text-[#CBD5E1]">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/8 text-base font-semibold text-white">
-                  {(candidateName || "Y").slice(0, 1).toUpperCase()}
+                    {candidateCaption && (
+                      <div className="mt-1.5 flex items-start gap-2.5 border-t border-white/10 pt-1.5">
+                        <span className="mt-0.5 shrink-0 rounded-[4px] bg-[#15803D] px-2 py-0.5 font-mono text-[10px] font-semibold text-white">
+                          You
+                        </span>
+                        <p className="text-[12.5px] leading-snug text-[#CBD5E1]">
+                          {candidateCaption}
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1 font-mono text-[10px] text-[#9AA4B2]">Camera off</p>
-              </div>
-            )}
-
-            <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-[6px] bg-[#0E1014]/75 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
-              {isMuted ? (
-                <MicOff className="h-3 w-3 text-red-400" />
-              ) : (
-                <Mic
-                  className={`h-3 w-3 ${
-                    candidateSpeaking ? "text-emerald-400" : "text-emerald-400/80"
-                  }`}
-                />
               )}
-              <span>{candidateName || "You"} (You)</span>
             </div>
+
+            {/* Candidate Self-View Tile */}
+            <div
+              className={`aspect-video overflow-hidden rounded-[12px] border bg-[#161920] shadow-2xl transition-all ${
+                screenSharing
+                  ? "relative w-1/2 lg:w-full"
+                  : "absolute bottom-3 right-3 z-20 w-40 sm:w-52 md:w-56"
+              } ${
+                candidateSpeaking && !isMuted
+                  ? "border-emerald-400/80 ring-2 ring-emerald-400/40"
+                  : "border-white/20"
+              }`}
+            >
+              <video
+                ref={liveSelfVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className={`h-full w-full scale-x-[-1] object-cover transition-opacity duration-200 ${
+                  cameraEnabled && cameraReady ? "opacity-100" : "opacity-0"
+                }`}
+              />
+              {(!cameraEnabled || !cameraReady) && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191D26] text-[#CBD5E1]">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/8 text-base font-semibold text-white">
+                    {(candidateName || "Y").slice(0, 1).toUpperCase()}
+                  </div>
+                  <p className="mt-1 font-mono text-[10px] text-[#9AA4B2]">Camera off</p>
+                </div>
+              )}
+
+              <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-[6px] bg-[#0E1014]/75 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                {isMuted ? (
+                  <MicOff className="h-3 w-3 text-red-400" />
+                ) : (
+                  <Mic
+                    className={`h-3 w-3 ${
+                      candidateSpeaking ? "text-emerald-400" : "text-emerald-400/80"
+                    }`}
+                  />
+                )}
+                <span>{candidateName || "You"} (You)</span>
+              </div>
+            </div>
+
+            {/* Compact Live Caption Strip while Screen Sharing */}
+            {showCaptions && screenSharing && currentQuestionText && (
+              <div className="hidden rounded-[10px] border border-white/12 bg-[#141720]/95 p-3 text-[12px] leading-relaxed text-[#E2E8F0] lg:block">
+                <span className="inline-block rounded-[4px] bg-[#5B6CFF] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-white">
+                  {bootstrap.interviewer_name} (AI)
+                </span>
+                <p className="mt-1.5 line-clamp-4">{currentQuestionText}</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1385,6 +1494,23 @@ function CandidateRoomContent() {
 
           <button
             type="button"
+            onClick={toggleScreenShare}
+            className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+              screenSharing
+                ? "bg-[#5B6CFF] text-white ring-2 ring-[#5B6CFF]/40 hover:bg-[#495BEE]"
+                : "bg-[#242834] text-white hover:bg-[#313747]"
+            }`}
+            title={screenSharing ? "Stop presenting screen" : "Share screen"}
+          >
+            {screenSharing ? (
+              <MonitorOff className="h-5 w-5" />
+            ) : (
+              <MonitorUp className="h-5 w-5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowCaptions((c) => !c)}
             className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
               showCaptions
@@ -1478,7 +1604,8 @@ function CandidateRoomContent() {
               </p>
               <p>
                 <strong className="text-white">Privacy:</strong> Audio only is transcribed. Camera
-                preview is local-only and never stored. Final hiring decisions are human-made.
+                and screen share stay local in your browser and are never recorded. Final hiring
+                decisions are human-made.
               </p>
             </div>
           </div>

@@ -75,6 +75,7 @@ def _normalize_memory(state: InterviewState) -> dict[str, Any]:
             if len(pending) >= 6:
                 break
     return {
+        "candidate_profile": str(existing.get("candidate_profile") or ""),
         "candidate_facts": list(existing.get("candidate_facts") or []),
         "resume_claims_pending": pending,
         "resume_claims_verified": list(existing.get("resume_claims_verified") or []),
@@ -94,17 +95,24 @@ def _update_context_memory(
     verified_resume_claim: str,
     missing_angle: str,
     candidate_text: str,
+    is_self_intro: bool = False,
 ) -> dict[str, Any]:
     """Deterministic sub-millisecond working-memory reducer persisted across refreshes/redeploys."""
     mem = _normalize_memory(state)
     mem["turn_count"] = int(mem.get("turn_count", 0)) + 1
 
-    # 1. Record concise cross-turn candidate fact (deduplicated, bounded)
+    # 1. Capture candidate self-introduction profile & concise cross-turn fact
     fact_clean = (memory_fact or "").strip()[:140]
     if not fact_clean and candidate_text:
         fact_clean = candidate_text.strip()[:120]
+    if is_self_intro and fact_clean:
+        mem["candidate_profile"] = fact_clean[:180]
     if fact_clean:
-        tagged = f"Q{q_idx + 1} ({criterion_name}): {fact_clean}"
+        tagged = (
+            f"Self-Intro: {fact_clean}"
+            if is_self_intro
+            else f"Turn {mem['turn_count']}: {fact_clean}"
+        )
         if tagged.lower() not in {f.lower() for f in mem["candidate_facts"]}:
             mem["candidate_facts"].append(tagged)
             mem["candidate_facts"] = mem["candidate_facts"][-10:]
@@ -161,6 +169,8 @@ def _format_context_memory(state: InterviewState) -> str:
     """Format compact episodic working memory for Node 3 without blowing latency budgets."""
     mem = _normalize_memory(state)
     parts: list[str] = []
+    if mem["candidate_profile"]:
+        parts.append(f"Candidate self-introduction summary: {mem['candidate_profile']}")
     if mem["candidate_facts"]:
         parts.append(
             "Recalled facts from candidate's earlier answers:\n"
@@ -281,42 +291,38 @@ async def intro_orchestrator_node(state: InterviewState) -> dict[str, Any]:
 
     if state.get("stub_mode"):
         if resume_active:
-            hooks = (state.get("resume_highlights") or {}).get("probe_hooks") or []
-            hook = hooks[0] if hooks else "one of the key production systems listed on your resume"
             spoken = (
-                f"Hi {candidate}, I'm {interviewer}, your AI interviewer for the {role} role. "
-                f"We have {duration} minutes for {q_count} questions tailored to your background. "
-                f"Starting with {crit['name']} from your resume, {hook}"
+                f"Hi {candidate}, I'm {interviewer}, an AI interviewer conducting your first-round "
+                f"conversation for the {role} role. I've looked over your resume — to get us started, "
+                f"could you briefly introduce yourself and tell me about the project you've enjoyed building most recently?"
             )
         else:
             spoken = (
-                f"Hi {candidate}, I'm {interviewer}, your AI interviewer for the {role} role. "
-                f"We have about {duration} minutes for {q_count} focused questions. "
-                f"Starting on {crit['name']}, walk me through a challenging production system you built recently."
+                f"Hi {candidate}, I'm {interviewer}, an AI interviewer conducting your first-round "
+                f"conversation for the {role} role. Before we dive into technical topics, could you "
+                f"briefly introduce yourself and share what you've been working on recently?"
             )
         provider, model, lat = "stub", "stub", 1.0
     else:
         gateway = get_llm_gateway()
         resume_rule = (
-            "4. Ground Question 1 directly in a SPECIFIC project or system from the candidate's resume "
-            "that connects to the first rubric criterion (mention the project briefly by name).\n"
+            "4. Briefly mention you've glanced at their resume and invite them to introduce themselves and highlight a recent project they're proud of.\n"
             if resume_active
-            else ""
+            else "4. Warmly ask them to briefly introduce themselves and share what they've been building or working on recently.\n"
         )
         system_prompt = (
-            f"You are {interviewer}, a warm, composed senior female technical interviewer conducting "
-            f"a live video interview for the role: {role}.\n"
+            f"You are {interviewer}, a warm, natural, senior female engineer conducting "
+            f"a live first-round video conversation for the role: {role}.\n"
             "RULES:\n"
             "1. Clearly disclose in your first sentence that you are an AI interviewer.\n"
-            "2. Keep it natural for live spoken voice — 2 to 3 short sentences, zero markdown.\n"
-            "3. Ask Question 1 directly aligned with the first rubric criterion.\n"
+            "2. Keep it completely natural for live spoken voice — 2 short friendly sentences, zero markdown.\n"
+            "3. Start with a welcoming self-introduction question — do NOT jump straight into a rigid quiz and NEVER announce rubric category names.\n"
             f"{resume_rule}"
         )
         user_prompt = (
             f"Candidate: {candidate}\nRole: {role}\nContext: {state.get('role_context', '')}\n"
-            f"Budget: {duration} min, {q_count} questions.\n"
-            f"First criterion: {crit.get('name')} — {crit.get('description', '')}\n"
-            + (f"\n{resume_block}\n" if resume_block else "")
+            f"Time budget: {duration} min.\n"
+            + (f"\n{resume_block[:800]}\n" if resume_block else "")
         )
         try:
             res = await gateway.generate_structured(
@@ -324,17 +330,17 @@ async def intro_orchestrator_node(state: InterviewState) -> dict[str, Any]:
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 response_model=IntroOutput,
-                temperature=0.35,
-                max_tokens=260,
+                temperature=0.4,
+                max_tokens=220,
             )
             spoken = res.data.spoken_intro
             provider, model, lat = res.provider, res.model, res.latency_ms
         except Exception as exc:
             logger.warning("Intro LLM fallback triggered: %s", exc)
             spoken = (
-                f"Hi {candidate}, I'm {interviewer}, an AI interviewer guiding your first-round screen "
-                f"for the {role} role today. Let's start with {crit.get('name', 'system design')}: "
-                f"could you walk me through a complex technical problem you owned recently and the trade-offs you made?"
+                f"Hi {candidate}, I'm {interviewer}, an AI interviewer guiding your first-round "
+                f"conversation for the {role} role today. To kick things off, could you briefly "
+                f"introduce yourself and tell me a bit about the work you've been focused on recently?"
             )
             provider, model, lat = "fallback", "template", 0.0
 
@@ -347,25 +353,26 @@ async def intro_orchestrator_node(state: InterviewState) -> dict[str, Any]:
         status="completed",
         duration_ms=dur,
         summary=(
-            f"Opened resume-tailored session with AI disclosure -> Q1 ({crit.get('name')})"
+            "Opened natural AI-disclosed self-introduction (resume-tailored)"
             if resume_active
-            else f"Opened session with AI disclosure -> Q1 ({crit.get('name')})"
+            else "Opened natural AI-disclosed self-introduction"
         ),
     )
     return {
         "phase": "question_loop",
+        "intro_captured": False,
         "question_index": 0,
         "probes_used_on_current": 0,
         "current_criterion_id": str(crit.get("id", "crit-0")),
         "current_criterion_name": str(crit.get("name", "Technical Depth")),
         "decision": "intro",
         "turn_kind": "intro",
-        "orchestrator_directive": f"Launch Question 1 on {crit.get('name')}",
+        "orchestrator_directive": "Capture candidate self-introduction into Context Memory",
         "spoken_response": spoken,
         "llm_provider": provider,
         "llm_model": model,
         "llm_latency_ms": lat,
-        "rationale": "AI disclosure + Question 1",
+        "rationale": "AI disclosure + natural self-introduction",
         "node_trace": trace,
     }
 
@@ -434,22 +441,30 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
             "node_trace": trace,
         }
 
+    is_self_intro = not bool(state.get("intro_captured", False))
+
     if state.get("stub_mode"):
-        cov = 0.45 if probes_used == 0 else 0.85
-        rec: Any = "probe" if probes_used == 0 else ("advance" if (q_idx + 1) < q_count else "wrap_up")
+        if is_self_intro:
+            cov = 0.2
+            rec: Any = "probe"
+        else:
+            cov = 0.45 if probes_used == 0 else 0.85
+            rec = "probe" if probes_used == 0 else ("advance" if (q_idx + 1) < q_count else "wrap_up")
         dur = (time.perf_counter() - t0) * 1000.0
         coverage_map = dict(state.get("rubric_coverage") or {})
         cid = str(curr_crit.get("id", f"crit-{q_idx}"))
-        coverage_map[cid] = max(float(coverage_map.get(cid, 0.0)), cov)
+        if not is_self_intro:
+            coverage_map[cid] = max(float(coverage_map.get(cid, 0.0)), cov)
         updated_memory = _update_context_memory(
             state,
             q_idx=q_idx,
             criterion_name=str(curr_crit.get("name", "Core Engineering")),
             coverage=cov,
-            memory_fact=(latest_text[:110] if latest_text else "Discussed stateless architecture"),
+            memory_fact=(latest_text[:110] if latest_text else "Shared background and recent systems work"),
             verified_resume_claim="",
-            missing_angle="Backpressure and failure isolation under peak load",
+            missing_angle="Architecture trade-offs and failure handling under peak load",
             candidate_text=latest_text,
+            is_self_intro=is_self_intro,
         )
 
         trace = _append_trace(
@@ -460,28 +475,34 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
             status="completed",
             duration_ms=dur,
             summary=(
-                f"Coverage {int(cov * 100)}% on {curr_crit.get('name')} · "
-                f"Memory {len(updated_memory['candidate_facts'])} facts -> suggests {rec}"
+                f"Captured self-intro into Context Memory ({len(updated_memory['candidate_facts'])} facts) -> launching Q1"
+                if is_self_intro
+                else (
+                    f"Coverage {int(cov * 100)}% on {curr_crit.get('name')} · "
+                    f"Memory {len(updated_memory['candidate_facts'])} facts -> suggests {rec}"
+                )
             ),
         )
         return {
             "analyst_coverage": cov,
-            "analyst_strengths": ["Stateless gateway reasoning"],
+            "analyst_strengths": ["Shared recent hands-on architecture background"],
             "analyst_missing_angle": "Backpressure and failure isolation under peak load",
             "analyst_recommended": rec,
             "rubric_coverage": coverage_map,
             "context_memory": updated_memory,
             "candidate_probe_reply": (
-                f"That's helpful context on {curr_crit['name']}. "
-                "How did you handle backpressure or failure recovery under peak load?"
+                "Thanks for sharing your background — that sounds like really interesting work. "
+                "Could you pick one of those systems and walk me through the hardest architectural trade-off you had to make?"
+                if is_self_intro
+                else "That's really clear context. How did you handle backpressure or recover cleanly when downstream components slowed down?"
             ),
             "candidate_advance_reply": (
-                f"Thanks for explaining that. Moving to {next_crit['name'] if next_crit else 'scaling'}: "
-                "what trade-offs would you consider across regions?"
+                "Thanks for walking me through that. Thinking about reliability in production, "
+                "how do you monitor quality and handle unexpected failures across services?"
             ),
             "candidate_wrap_up_reply": (
                 "Thank you so much for walking me through your work today. "
-                "Our engineering team will review the verified transcript and follow up soon."
+                "Our hiring team will review the verified transcript and follow up soon."
             ),
             "llm_provider": "stub",
             "llm_model": "stub",
@@ -490,49 +511,75 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
         }
 
     can_probe = probes_used < max_probes and rem_question > 25 and rem_global > 60
-    must_wrap = rem_global <= 45 or (not can_probe and (q_idx + 1) >= q_count)
+    must_wrap = rem_global <= 45 or (not is_self_intro and not can_probe and (q_idx + 1) >= q_count)
     allowed_actions = (
         ["wrap_up"]
         if must_wrap
-        else (["probe", "advance"] if can_probe and (q_idx + 1) < q_count else (["probe", "wrap_up"] if can_probe else ["advance"]))
+        else (
+            ["probe"]
+            if is_self_intro
+            else (
+                ["probe", "advance"]
+                if can_probe and (q_idx + 1) < q_count
+                else (["probe", "wrap_up"] if can_probe else ["advance"])
+            )
+        )
     )
 
     gateway = get_llm_gateway()
     interviewer = state.get("interviewer_name", "Ananya")
     resume_block = _format_resume_block(state)
     memory_block = _format_context_memory(state)
-    advance_rule = (
-        f"4. MANDATORY TOPIC TRANSITION: You MUST advance now. Briefly acknowledge the candidate's response in half a sentence, "
-        f"then ask a clear, fresh question specifically testing NEXT CRITERION: '{next_crit['name']}' ({next_crit.get('description', '')}). "
-        f"Do NOT repeat the previous topic ({curr_crit.get('name')}).\n"
-        if allowed_actions == ["advance"] and next_crit
+    screen_note = (
+        "\nNOTE: The candidate is currently sharing their screen to walk through code or a diagram — acknowledge that naturally if relevant.\n"
+        if state.get("screen_sharing")
         else ""
     )
+
+    if is_self_intro:
+        stage_rule = (
+            "4. SELF-INTRODUCTION CAPTURE: The candidate just introduced themselves. "
+            "Extract their key background, stack, and recent project into memory_fact. "
+            "Warmly acknowledge something specific they just said, then naturally ask your first technical question "
+            f"grounded in THEIR recent work (or resume) that explores: {curr_crit.get('description', 'system design and trade-offs')}.\n"
+        )
+    elif allowed_actions == ["advance"] and next_crit:
+        stage_rule = (
+            "4. NATURAL TOPIC TRANSITION: You MUST move to a fresh technical area now. "
+            "Briefly acknowledge what they just explained in half a sentence, then smoothly ask a fresh question "
+            f"exploring: {next_crit.get('description', next_crit.get('name', 'production trade-offs'))}. "
+            "Do NOT repeat the previous angle.\n"
+        )
+    else:
+        stage_rule = ""
+
     resume_directive = (
-        "5. RESUME + CONTEXT MEMORY BRAIN: Cross-reference UNPROBED resume claims with facts the candidate already shared. "
-        "Connect earlier answers naturally, never re-ask ALREADY VERIFIED resume claims, and populate memory_fact & verified_resume_claim.\n"
+        "5. RESUME + CONTEXT MEMORY BRAIN: Cross-reference UNPROBED resume claims with what the candidate introduced and shared. "
+        "Connect earlier answers naturally, never re-ask ALREADY VERIFIED claims, and populate memory_fact & verified_resume_claim.\n"
         if resume_block
-        else "5. CONTEXT MEMORY BRAIN: Remember earlier facts & open threads in WORKING CONTEXT MEMORY so follow-ups connect naturally across turns; populate memory_fact.\n"
+        else "5. CONTEXT MEMORY BRAIN: Capture concrete details from what the candidate shared into memory_fact and connect follow-ups naturally across turns.\n"
     )
     system_prompt = (
-        f"You are the Rubric Analyst & Voice Writer behind {interviewer}, a warm, composed female Staff Engineer "
-        f"conducting a live interview for {state.get('role_title')}.\n"
+        f"You are {interviewer}, a warm, thoughtful senior female engineer conducting "
+        f"a natural live video interview for {state.get('role_title')}.\n"
         "RULES:\n"
         "1. Score coverage_score (0.0-1.0) strictly on technical substance; ignore accents, grammar, or filler words.\n"
         f"2. Choose recommended_action strictly from ALLOWED ACTIONS: {allowed_actions}.\n"
-        "3. Write ONE concise spoken_reply (1-2 short natural sentences, plain speech, no markdown) matching that exact action.\n"
-        f"{advance_rule}"
+        "3. Write ONE concise, genuinely human spoken_reply (1-2 natural sentences, plain speech, no markdown). "
+        "NEVER announce or read internal rubric labels aloud (do NOT say 'Starting with Distributed Systems & Scale' or 'Moving to Real-Time AI & Voice Engineering') — transition organically like a real human engineer.\n"
+        f"{stage_rule}"
         f"{resume_directive}"
     )
     user_prompt = (
-        f"Role: {state.get('role_title')} | Q{q_idx + 1}/{q_count} | Probes: {probes_used}/{max_probes} | "
-        f"Time left: {int(rem_global)}s\n"
-        f"Current criterion: {curr_crit.get('name')} — {curr_crit.get('description', '')}\n"
-        f"Next criterion: {next_crit.get('name') if next_crit else 'NONE (Final)'}\n"
+        f"Role: {state.get('role_title')} | Stage: {'Self-Intro -> Q1' if is_self_intro else f'Topic {q_idx + 1}/{q_count}'} | "
+        f"Probes: {probes_used}/{max_probes} | Time left: {int(rem_global)}s\n"
+        f"Internal focus goal (do NOT read title verbatim): {curr_crit.get('name')} — {curr_crit.get('description', '')}\n"
+        f"Next internal focus goal (do NOT read title verbatim): {next_crit.get('name') + ' — ' + next_crit.get('description', '') if next_crit else 'NONE (Wrap-up)'}\n"
+        f"{screen_note}"
         + (f"\n{memory_block}\n" if memory_block else "")
         + (f"\n{resume_block[:950]}\n" if resume_block else "")
-        + f"\nRecent transcript:\n{_format_history(state.get('history', []), limit=6)}\n\n"
-        f"Latest candidate answer:\n{latest_text}"
+        + f"\nRecent conversation:\n{_format_history(state.get('history', []), limit=6)}\n\n"
+        f"Latest candidate response:\n{latest_text}"
     )
 
     try:
@@ -541,7 +588,7 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             response_model=OrchestratedTurnOutput,
-            temperature=0.2,
+            temperature=0.3,
             max_tokens=520,
         )
         out = res.data
@@ -553,15 +600,20 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
             "Thank you for taking the time to speak with me today. Our hiring team will review everything carefully and follow up."
             if fallback_action == "wrap_up"
             else (
-                "Could you walk me through one specific production failure or latency trade-off you ran into there?"
-                if fallback_action == "probe"
-                else f"Thanks for that context. Moving to {next_crit['name'] if next_crit else 'reliability'}, how do you design for observability and safe rollouts?"
+                "Thanks for introducing yourself — that sounds like great hands-on experience. Could you walk me through one of those projects and the trickiest technical trade-off you ran into?"
+                if is_self_intro
+                else (
+                    "Could you walk me through one specific production failure or latency trade-off you ran into there?"
+                    if fallback_action == "probe"
+                    else "That makes a lot of sense. Shifting gears slightly, how do you test, monitor, and debug your systems once they're live in production?"
+                )
             )
         )
         out = OrchestratedTurnOutput(
-            coverage_score=0.6,
-            detected_strengths=["Shared engineering context"],
+            coverage_score=0.25 if is_self_intro else 0.6,
+            detected_strengths=["Shared engineering background"],
             missing_depth_angle="Concrete failure mode or trade-off",
+            memory_fact=latest_text[:120],
             recommended_action=fallback_action,
             spoken_reply=fallback_line,
         )
@@ -569,7 +621,8 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
 
     coverage_map = dict(state.get("rubric_coverage") or {})
     cid = str(curr_crit.get("id", f"crit-{q_idx}"))
-    coverage_map[cid] = round(max(float(coverage_map.get(cid, 0.0)), float(out.coverage_score)), 2)
+    if not is_self_intro:
+        coverage_map[cid] = round(max(float(coverage_map.get(cid, 0.0)), float(out.coverage_score)), 2)
 
     updated_memory = _update_context_memory(
         state,
@@ -580,6 +633,7 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
         verified_resume_claim=out.verified_resume_claim,
         missing_angle=out.missing_depth_angle,
         candidate_text=latest_text,
+        is_self_intro=is_self_intro,
     )
 
     dur = (time.perf_counter() - t0) * 1000.0
@@ -591,10 +645,14 @@ async def rubric_analyst_node(state: InterviewState) -> dict[str, Any]:
         status="completed",
         duration_ms=dur,
         summary=(
-            f"Coverage {int(out.coverage_score * 100)}% on {curr_crit.get('name')} · "
-            f"Memory {len(updated_memory['candidate_facts'])} facts "
-            f"({len(updated_memory['resume_claims_verified'])} resume verified) · "
-            f"Suggests {out.recommended_action}"
+            f"Captured self-intro into Context Memory ({len(updated_memory['candidate_facts'])} facts) -> tailored Q1"
+            if is_self_intro
+            else (
+                f"Coverage {int(out.coverage_score * 100)}% on {curr_crit.get('name')} · "
+                f"Memory {len(updated_memory['candidate_facts'])} facts "
+                f"({len(updated_memory['resume_claims_verified'])} resume verified) · "
+                f"Suggests {out.recommended_action}"
+            )
         ),
     )
     return {
@@ -627,20 +685,24 @@ async def orchestrator_supervisor_node(state: InterviewState) -> dict[str, Any]:
     curr_crit = _criterion_for_question(rubric, q_idx)
     next_crit = _criterion_for_question(rubric, q_idx + 1) if (q_idx + 1) < q_count else None
 
+    is_self_intro = not bool(state.get("intro_captured", False))
     can_probe = probes_used < max_probes and rem_question > 25 and rem_global > 60
-    must_wrap = rem_global <= 45 or (not can_probe and (q_idx + 1) >= q_count)
+    must_wrap = rem_global <= 45 or (not is_self_intro and not can_probe and (q_idx + 1) >= q_count)
 
-    # Strategic deterministic orchestration across safety, time budget, and rubric depth
+    # Strategic deterministic orchestration across safety, self-intro capture, time budget, and rubric depth
     if state.get("safety_flagged"):
         decision: Any = "wrap_up" if must_wrap else "probe"
         directive = (
-            "Safety override: politely decline manipulation attempt and refocus on active criterion."
+            "Safety override: politely decline manipulation attempt and refocus on the interview."
             if decision == "probe"
             else "Time expired after safety deflection — wrap up cleanly."
         )
     elif must_wrap:
         decision = "wrap_up"
-        directive = f"Global clock ({int(rem_global)}s) or question limit reached — trigger graceful wrap-up."
+        directive = f"Global clock ({int(rem_global)}s) or topic limit reached — trigger graceful wrap-up."
+    elif is_self_intro:
+        decision = "probe"
+        directive = "Self-introduction captured into Context Memory -> launch tailored technical Q1."
     else:
         suggested = state.get("analyst_recommended", "advance")
         if suggested == "probe" and can_probe:
@@ -651,10 +713,10 @@ async def orchestrator_supervisor_node(state: InterviewState) -> dict[str, Any]:
             )
         elif (q_idx + 1) >= q_count:
             decision = "wrap_up"
-            directive = f"All {q_count} rubric topics covered — proceed to wrap-up & evaluation handoff."
+            directive = f"All {q_count} topics covered — proceed to wrap-up & evaluation handoff."
         else:
             decision = "advance"
-            directive = f"Advance to Q{q_idx + 2}/{q_count}: {next_crit['name'] if next_crit else 'Final Topic'}"
+            directive = f"Advance to Topic {q_idx + 2}/{q_count}: {next_crit['name'] if next_crit else 'Final Topic'}"
 
     updates: dict[str, Any] = {
         "decision": decision,
@@ -662,7 +724,13 @@ async def orchestrator_supervisor_node(state: InterviewState) -> dict[str, Any]:
         "rationale": directive,
     }
 
-    if decision == "probe":
+    if is_self_intro and not state.get("safety_flagged") and decision != "wrap_up":
+        updates["phase"] = "question_loop"
+        updates["intro_captured"] = True
+        updates["probes_used_on_current"] = 0
+        updates["question_started_at_sec"] = float(state.get("elapsed_sec", 0.0))
+        updates["turn_kind"] = "question"
+    elif decision == "probe":
         updates["phase"] = "question_loop"
         updates["probes_used_on_current"] = probes_used + (0 if state.get("safety_flagged") else 1)
         updates["turn_kind"] = "probe"
@@ -701,16 +769,16 @@ async def interviewer_persona_node(state: InterviewState) -> dict[str, Any]:
 
     if state.get("safety_flagged") and decision != "wrap_up":
         spoken = (
-            f"I appreciate the enthusiasm, though I have to stay strictly within our structured rubric. "
-            f"Let's come back to {curr_name} — could you share a real engineering example from your experience?"
+            "I appreciate the enthusiasm, though I need to keep our conversation focused on your real engineering experience. "
+            "Could you walk me through a concrete project or technical challenge you've owned recently?"
         )
     elif decision == "probe":
         spoken = (state.get("candidate_probe_reply") or "").strip() or (
-            f"Could you go one level deeper on {curr_name} and share the main trade-off you encountered?"
+            "Could you go one level deeper on that and share the main engineering trade-off you ran into?"
         )
     elif decision == "advance":
         spoken = (state.get("candidate_advance_reply") or "").strip() or (
-            f"Thank you for that context. Moving to {curr_name}, how have you approached this in production?"
+            "Thanks for walking me through that. Shifting gears a bit, how do you usually design for reliability and debugging once something is running in production?"
         )
     else:
         spoken = (state.get("candidate_wrap_up_reply") or "").strip() or (
@@ -837,25 +905,16 @@ def build_first_question_preview(
     question_count: int = 5,
     resume_highlights: dict[str, Any] | None = None,
 ) -> str:
-    first_crit = rubric[0]["name"] if rubric else "Core Technical Depth"
-    if resume_highlights:
-        hooks = resume_highlights.get("probe_hooks") or []
-        projects = resume_highlights.get("key_projects") or []
-        if hooks:
-            return (
-                f"Hi, I'm {interviewer_name}, an AI interviewer conducting your first-round video screen "
-                f"for the {role_title} role. I've reviewed the technical projects on your resume — "
-                f"starting with {first_crit}, {hooks[0]}"
-            )
-        if projects:
-            return (
-                f"Hi, I'm {interviewer_name}, an AI interviewer conducting your first-round video screen "
-                f"for the {role_title} role. Looking at your work on {projects[0][:85]}, "
-                f"could you walk me through the architecture and biggest {first_crit.lower()} trade-off you owned?"
-            )
+    if resume_highlights and (
+        resume_highlights.get("probe_hooks") or resume_highlights.get("key_projects")
+    ):
+        return (
+            f"Hi, I'm {interviewer_name}, an AI interviewer conducting your first-round video conversation "
+            f"for the {role_title} role. I've looked over your resume — to get us started, "
+            f"could you briefly introduce yourself and tell me about the project you've been most proud of recently?"
+        )
     return (
-        f"Hi, I'm {interviewer_name}, an AI interviewer conducting your first-round video screen "
-        f"for the {role_title} role. We have about {duration_minutes} minutes across {question_count} "
-        f"focused topics. Starting with {first_crit}, could you walk me through a system or "
-        f"feature you designed end-to-end and the hardest trade-off you had to make?"
+        f"Hi, I'm {interviewer_name}, an AI interviewer conducting your first-round video conversation "
+        f"for the {role_title} role. We have about {duration_minutes} minutes together — to kick things off, "
+        f"could you briefly introduce yourself and share what you've been building recently?"
     )

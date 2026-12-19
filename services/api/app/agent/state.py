@@ -73,6 +73,7 @@ class InterviewState(TypedDict, total=False):
     # Persisted Orchestrator state (rehydrated on refresh/redeploy)
     phase: Literal["consent_check", "intro", "question_loop", "wrap_up", "completed"]
     consent_given: bool
+    intro_captured: bool
     question_index: int
     probes_used_on_current: int
     question_started_at_sec: float
@@ -87,6 +88,7 @@ class InterviewState(TypedDict, total=False):
     # Conversation context
     history: list[dict[str, str]]
     latest_candidate_text: str
+    screen_sharing: bool
 
     # Inter-node structured handoff signals
     safety_flagged: bool
@@ -127,6 +129,7 @@ def _seed_context_memory(resume_highlights: dict[str, Any] | None) -> dict[str, 
         if len(pending) >= 6:
             break
     return {
+        "candidate_profile": "",
         "candidate_facts": [],
         "resume_claims_pending": pending,
         "resume_claims_verified": [],
@@ -179,6 +182,7 @@ def build_initial_state(
         "stub_mode": False,
         "phase": "intro",
         "consent_given": False,
+        "intro_captured": False,
         "question_index": 0,
         "probes_used_on_current": 0,
         "question_started_at_sec": 0.0,
@@ -191,6 +195,7 @@ def build_initial_state(
         "context_memory": _seed_context_memory(resume_highlights),
         "history": [],
         "latest_candidate_text": "",
+        "screen_sharing": False,
         "safety_flagged": False,
         "safety_reason": "",
         "spoken_response": first_question_preview,

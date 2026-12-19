@@ -21,6 +21,7 @@ export interface AgentNodeTraceItem {
 }
 
 export interface ContextMemoryState {
+  candidate_profile?: string;
   candidate_facts?: string[];
   resume_claims_pending?: string[];
   resume_claims_verified?: string[];
@@ -60,12 +61,17 @@ export function OrchestratorPanel({
   agentState,
 }: OrchestratorPanelProps) {
   const byId = new Map(nodes.map((n) => [n.node_id, n]));
+  const profile = contextMemory?.candidate_profile ?? "";
   const facts = contextMemory?.candidate_facts ?? [];
   const pendingClaims = contextMemory?.resume_claims_pending ?? [];
   const verifiedClaims = contextMemory?.resume_claims_verified ?? [];
   const openThreads = contextMemory?.open_threads ?? [];
   const hasMemory =
-    facts.length > 0 || pendingClaims.length > 0 || verifiedClaims.length > 0 || openThreads.length > 0;
+    Boolean(profile) ||
+    facts.length > 0 ||
+    pendingClaims.length > 0 ||
+    verifiedClaims.length > 0 ||
+    openThreads.length > 0;
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 text-white">
@@ -112,6 +118,13 @@ export function OrchestratorPanel({
             </span>
             <span>{facts.length} facts · DB Synced</span>
           </div>
+
+          {profile && (
+            <div className="mb-2.5 rounded-lg border border-white/10 bg-white/[0.04] p-2">
+              <p className="font-mono text-[9.5px] uppercase text-[#A5B4FC]">Captured Self-Intro</p>
+              <p className="mt-0.5 text-[11px] leading-snug text-white/90">{profile}</p>
+            </div>
+          )}
 
           {facts.length > 0 && (
             <div className="mb-2.5">
