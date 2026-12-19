@@ -362,7 +362,7 @@ export default function RecruiterSetupPage() {
       const res = await api.createInterview({
         role_title: roleTitle.trim(),
         role_context: roleContext.trim(),
-        candidate_name: candidateName.trim() || undefined,
+        candidate_name: candidateName.trim(),
         interviewer_name: interviewerName.trim() || "Ananya",
         voice_name: voiceName,
         language_code: languageCode,
