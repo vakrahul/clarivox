@@ -118,6 +118,7 @@ class ConsentRequest(BaseModel):
     candidate_name: str | None = Field(default=None, max_length=160)
     acknowledged_ai: bool = Field(...)
     acknowledged_recording: bool = Field(...)
+    force_new_candidate: bool = False
 
 
 @router.post("", dependencies=[Depends(require_recruiter_auth)])
@@ -323,27 +324,108 @@ async def record_consent(
         raise HTTPException(status_code=404, detail="Interview link not found.")
 
     now = datetime.now(timezone.utc)
-    if body.candidate_name and body.candidate_name.strip():
-        iv.candidate_name = body.candidate_name.strip()
-        if iv.agent_state:
-            st = dict(iv.agent_state)
-            st["candidate_name"] = iv.candidate_name
-            st["consent_given"] = True
-            iv.agent_state = st
+    target = iv
 
-    iv.consent_given = True
-    iv.consent_given_at = iv.consent_given_at or now
-    if iv.status == "created":
-        iv.status = "consented"
+    # Reusable multi-candidate invite link: if another candidate opens an already-used/completed link,
+    # spawn a fresh individual Interview row so every candidate's transcript & scorecard is stored cleanly.
+    if body.force_new_candidate or iv.status in ("in_progress", "evaluating", "completed"):
+        settings = get_settings()
+        cand_name = (body.candidate_name or "").strip() or "Candidate"
+        rubric_copy = list(iv.rubric or [])
+        highlights_copy = dict(iv.resume_highlights or {})
+        preview = build_first_question_preview(
+            role_title=iv.role_title,
+            rubric=rubric_copy,
+            interviewer_name=iv.interviewer_name,
+            duration_minutes=iv.duration_minutes,
+            question_count=iv.question_count,
+            resume_highlights=highlights_copy if iv.question_mode == "resume_and_rubric" else None,
+        )
+        target = Interview(
+            role_title=iv.role_title,
+            role_context=iv.role_context,
+            candidate_name=cand_name,
+            candidate_email="",
+            interviewer_name=iv.interviewer_name,
+            voice_name=iv.voice_name,
+            language_code=iv.language_code,
+            region_code=iv.region_code,
+            consent_jurisdiction=iv.consent_jurisdiction,
+            rubric=rubric_copy,
+            duration_minutes=iv.duration_minutes,
+            question_count=iv.question_count,
+            question_mode=iv.question_mode,
+            resume_text=iv.resume_text or "",
+            resume_summary=iv.resume_summary or "",
+            resume_highlights=highlights_copy,
+            status="consented",
+            consent_given=True,
+            consent_given_at=now,
+        )
+        db.add(target)
+        await db.flush()
+
+        initial_state = build_initial_state(
+            interview_id=target.id,
+            role_title=target.role_title,
+            role_context=target.role_context,
+            candidate_name=cand_name,
+            interviewer_name=target.interviewer_name,
+            language_code=target.language_code,
+            rubric=rubric_copy,
+            duration_minutes=target.duration_minutes,
+            question_count=target.question_count,
+            max_probes_per_question=settings.max_probes_per_question,
+            first_question_preview=preview,
+            question_mode=target.question_mode,
+            resume_text=target.resume_text,
+            resume_summary=target.resume_summary,
+            resume_highlights=highlights_copy,
+        )
+        initial_state["consent_given"] = True
+        target.agent_state = dict(initial_state)
+
+        db.add(
+            AuditLog(
+                interview_id=target.id,
+                actor=cand_name,
+                action="candidate_joined_shared_link",
+                note=(
+                    f"Candidate joined shared invite link /i/{token} and confirmed AI disclosure "
+                    f"& voice recording consent ({target.consent_jurisdiction}) at {now.isoformat()}."
+                ),
+            )
+        )
+        await db.commit()
+        return {
+            "ok": True,
+            "interview_id": target.id,
+            "active_token": target.token,
+            "consent_given": True,
+            "consent_given_at": now.isoformat(),
+        }
+
+    if body.candidate_name and body.candidate_name.strip():
+        target.candidate_name = body.candidate_name.strip()
+        if target.agent_state:
+            st = dict(target.agent_state)
+            st["candidate_name"] = target.candidate_name
+            st["consent_given"] = True
+            target.agent_state = st
+
+    target.consent_given = True
+    target.consent_given_at = target.consent_given_at or now
+    if target.status == "created":
+        target.status = "consented"
 
     db.add(
         AuditLog(
-            interview_id=iv.id,
-            actor=iv.candidate_name or "candidate",
+            interview_id=target.id,
+            actor=target.candidate_name or "candidate",
             action="candidate_consented",
             note=(
                 f"Candidate confirmed AI interviewer disclosure & voice recording consent "
-                f"({iv.consent_jurisdiction}) at {iv.consent_given_at.isoformat()}."
+                f"({target.consent_jurisdiction}) at {target.consent_given_at.isoformat()}."
             ),
         )
     )
@@ -351,9 +433,10 @@ async def record_consent(
 
     return {
         "ok": True,
-        "interview_id": iv.id,
+        "interview_id": target.id,
+        "active_token": target.token,
         "consent_given": True,
-        "consent_given_at": iv.consent_given_at.isoformat(),
+        "consent_given_at": target.consent_given_at.isoformat(),
     }
 
 

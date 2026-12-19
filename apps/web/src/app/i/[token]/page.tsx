@@ -85,6 +85,10 @@ function CandidateRoomContent() {
   const [splashFading, setSplashFading] = useState(false);
   const [loadError, setLoadError] = useState<string>("");
   const [bootstrap, setBootstrap] = useState<CandidateBootstrap | null>(null);
+  const [activeToken, setActiveToken] = useState<string>(token);
+  const [forceNewCandidate, setForceNewCandidate] = useState(false);
+  const activeTokenRef = useRef<string>(token);
+  activeTokenRef.current = activeToken;
 
   // Pre-join lobby state
   const [candidateName, setCandidateName] = useState("");
@@ -107,8 +111,6 @@ function CandidateRoomContent() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
 
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [questionCount, setQuestionCount] = useState(4);
   const [durationSec, setDurationSec] = useState(600);
   const [remainingSec, setRemainingSec] = useState(600);
   const [currentQuestionText, setCurrentQuestionText] = useState("");
@@ -322,7 +324,7 @@ function CandidateRoomContent() {
     };
   }, [stopLiveResources]);
 
-  const connectWebSocket = useCallback(() => {
+  const connectWebSocket = useCallback((overrideToken?: string) => {
     if (intentionalCloseRef.current) return;
     if (
       wsRef.current &&
@@ -331,9 +333,10 @@ function CandidateRoomContent() {
     ) {
       return;
     }
+    const wsToken = overrideToken || activeTokenRef.current || token;
     const url = debugMode
-      ? `${WS_BASE}/ws/interview/${token}?debug=1`
-      : `${WS_BASE}/ws/interview/${token}`;
+      ? `${WS_BASE}/ws/interview/${wsToken}?debug=1`
+      : `${WS_BASE}/ws/interview/${wsToken}`;
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     wsRef.current = ws;
@@ -363,8 +366,6 @@ function CandidateRoomContent() {
         const msg = JSON.parse(event.data);
         switch (msg.type) {
           case "session_state": {
-            setQuestionIndex(msg.question_index ?? 0);
-            setQuestionCount(msg.question_count ?? 4);
             setDurationSec(msg.duration_sec ?? 600);
             setRemainingSec(msg.remaining_sec ?? 600);
             setReconnectsCount(msg.reconnects_count ?? 0);
@@ -414,7 +415,6 @@ function CandidateRoomContent() {
                 setUnreadMessages((u) => u + 1);
               }
             }
-            if (typeof msg.question_index === "number") setQuestionIndex(msg.question_index);
             if (typeof msg.remaining_sec === "number") setRemainingSec(msg.remaining_sec);
             setCandidateCaption("");
             break;
@@ -550,38 +550,71 @@ function CandidateRoomContent() {
     let active = true;
     async function load() {
       try {
+        const storageKey = `clarivox_attempt_${token}`;
+        let savedAttemptToken: string | null = null;
+        try {
+          savedAttemptToken = window.localStorage.getItem(storageKey);
+        } catch {
+          savedAttemptToken = null;
+        }
+
+        // Case 1: Same browser already started/completed an attempt on this link -> resume or lock cleanly
+        if (savedAttemptToken) {
+          try {
+            const existing = await api.getCandidateBootstrap(savedAttemptToken);
+            if (!active) return;
+            activeTokenRef.current = existing.token;
+            setActiveToken(existing.token);
+            setBootstrap(existing);
+            setCandidateName(existing.candidate_name || "");
+            setDurationSec(existing.duration_minutes * 60);
+            setRemainingSec(Math.max(0, existing.duration_minutes * 60 - existing.elapsed_seconds));
+            if (existing.consent_given) {
+              setAckAI(true);
+              setAckRecording(true);
+            }
+            if (existing.status === "completed" || existing.status === "evaluating") {
+              setShowSplash(false);
+              setCompletedInterviewId(existing.id);
+              setScreen("ended");
+              return;
+            }
+            if (existing.consent_given && existing.resumable) {
+              setShowSplash(false);
+              if (!playerRef.current) {
+                playerRef.current = new StreamingPcmPlayer();
+              }
+              setScreen("live");
+              setNeedsAudioUnlock(true);
+              intentionalCloseRef.current = false;
+              startCamera();
+              startLiveMic().catch(() => {});
+              connectWebSocket(existing.token);
+              return;
+            }
+            setScreen("precheck");
+            startCamera();
+            return;
+          } catch {
+            // Stale saved token -> fall through to base invite link
+          }
+        }
+
+        // Case 2: Fresh visitor opening shared invite link -> load template; if already used, spawn a fresh candidate session on Join
         const data = await api.getCandidateBootstrap(token);
         if (!active) return;
+        const alreadyClaimed =
+          data.status === "completed" ||
+          data.status === "evaluating" ||
+          data.status === "in_progress";
+
         setBootstrap(data);
-        setCandidateName(data.candidate_name || "");
-        setQuestionCount(data.question_count);
-        setQuestionIndex(data.question_index);
+        setForceNewCandidate(alreadyClaimed);
+        setCandidateName(alreadyClaimed ? "" : data.candidate_name || "");
         setDurationSec(data.duration_minutes * 60);
-        setRemainingSec(Math.max(0, data.duration_minutes * 60 - data.elapsed_seconds));
-        if (data.consent_given) {
-          setAckAI(true);
-          setAckRecording(true);
-        }
-        if (data.status === "completed" || data.status === "evaluating") {
-          setShowSplash(false);
-          setCompletedInterviewId(data.id);
-          setScreen("ended");
-        } else if (data.consent_given && data.resumable) {
-          // Mid-interview refresh / reconnect: skip splash & consent lobby and resume straight inside the live call!
-          setShowSplash(false);
-          if (!playerRef.current) {
-            playerRef.current = new StreamingPcmPlayer();
-          }
-          setScreen("live");
-          setNeedsAudioUnlock(true);
-          intentionalCloseRef.current = false;
-          startCamera();
-          startLiveMic().catch(() => {});
-          connectWebSocket();
-        } else {
-          setScreen("precheck");
-          startCamera();
-        }
+        setRemainingSec(data.duration_minutes * 60);
+        setScreen("precheck");
+        startCamera();
       } catch (err) {
         if (!active) return;
         setShowSplash(false);
@@ -656,11 +689,24 @@ function CandidateRoomContent() {
       precheckMicRef.current = null;
       setMicTesting(false);
 
-      await api.recordConsent(token, {
+      const consentRes = await api.recordConsent(token, {
         candidate_name: candidateName.trim() || undefined,
         acknowledged_ai: ackAI,
         acknowledged_recording: ackRecording,
+        force_new_candidate: forceNewCandidate,
       });
+
+      const sessionToken = consentRes.active_token || token;
+      activeTokenRef.current = sessionToken;
+      setActiveToken(sessionToken);
+      if (consentRes.interview_id) {
+        bootstrapIdRef.current = consentRes.interview_id;
+      }
+      try {
+        window.localStorage.setItem(`clarivox_attempt_${token}`, sessionToken);
+      } catch {
+        // ignore storage quota errors
+      }
 
       const player = new StreamingPcmPlayer();
       player.ensureContext();
@@ -677,7 +723,7 @@ function CandidateRoomContent() {
 
       intentionalCloseRef.current = false;
       setScreen("live");
-      connectWebSocket();
+      connectWebSocket(sessionToken);
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : "Could not join interview.");
     } finally {
@@ -808,7 +854,7 @@ function CandidateRoomContent() {
             </span>
           </div>
           <span className="font-mono text-xs text-[#CBD5E1]">
-            {bootstrap.duration_minutes} min · {bootstrap.question_count} topics
+            {bootstrap.duration_minutes} min
           </span>
         </header>
 
@@ -897,8 +943,7 @@ function CandidateRoomContent() {
                 <div>
                   <p className="font-semibold">Your previous progress is saved</p>
                   <p className="mt-0.5 text-indigo-200/85">
-                    Rejoin to resume seamlessly at Question {bootstrap.question_index + 1} of{" "}
-                    {bootstrap.question_count}.
+                    Rejoin to pick up right where your conversation left off.
                   </p>
                 </div>
               </div>
@@ -913,7 +958,7 @@ function CandidateRoomContent() {
               </h1>
               <p className="mt-1 text-xs text-[#CBD5E1]">
                 Interviewer: <strong className="text-white">{bootstrap.interviewer_name} (AI)</strong>{" "}
-                · {bootstrap.duration_minutes} minutes · {bootstrap.question_count} questions
+                · {bootstrap.duration_minutes} minutes
               </p>
 
               <div className="mt-4 space-y-2 rounded-[10px] border border-white/10 bg-[#101319] p-3.5 text-xs leading-relaxed text-[#E2E8F0]">
@@ -1041,7 +1086,6 @@ function CandidateRoomContent() {
   }
 
   // --- SCREEN 2: GOOGLE MEET × GEMINI STUDIO 2-COLUMN LIVE INTERVIEW ROOM ---
-  const currentQHuman = Math.min(questionIndex + 1, questionCount);
   const timerUrgent = remainingSec <= 60;
 
   return (
@@ -1064,9 +1108,7 @@ function CandidateRoomContent() {
             <span className="font-medium text-[#E2E8F0]">{bootstrap.role_title}</span>
             <span className="text-white/40">·</span>
             <span className="font-mono text-[12px] text-[#E2E8F0]">
-              {turns.length <= 1
-                ? "Introduction"
-                : `Topic ${currentQHuman} of ${questionCount}`}
+              {turns.length <= 1 ? "Introduction" : "Live Conversation"}
             </span>
           </div>
         </div>
@@ -1131,7 +1173,7 @@ function CandidateRoomContent() {
       )}
       {needsAudioUnlock && wsStatus === "connected" && (
         <div className="flex shrink-0 items-center justify-center gap-3 border-b border-[#5B6CFF]/40 bg-[#1B223C] px-4 py-2 text-xs text-indigo-100">
-          <span>Session resumed at Question {currentQHuman} of {questionCount} — click to re-enable live audio &amp; mic.</span>
+          <span>Session resumed seamlessly — click to re-enable live audio &amp; mic.</span>
           <button
             type="button"
             onClick={handleUnlockAudio}
@@ -1198,7 +1240,7 @@ function CandidateRoomContent() {
             >
               <SimliAvatarStage
                 ref={simliRef}
-                token={token}
+                token={activeToken}
                 interviewerName={bootstrap.interviewer_name}
                 agentState={agentState}
                 audioLevel={waveLevel}

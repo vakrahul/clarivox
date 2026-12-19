@@ -333,12 +333,19 @@ export const api = {
       candidate_name?: string;
       acknowledged_ai: boolean;
       acknowledged_recording: boolean;
+      force_new_candidate?: boolean;
     }
   ) =>
-    apiFetch<{ ok: boolean; consent_given: boolean; consent_given_at: string }>(
-      `/api/interviews/token/${token}/consent`,
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    apiFetch<{
+      ok: boolean;
+      interview_id: string;
+      active_token: string;
+      consent_given: boolean;
+      consent_given_at: string;
+    }>(`/api/interviews/token/${token}/consent`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   createAvatarSession: (token: string, provider?: "anam" | "simli" | null) => {
     const qs = provider ? `?provider=${encodeURIComponent(provider)}` : "";

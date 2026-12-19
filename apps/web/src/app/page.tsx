@@ -839,7 +839,7 @@ export default function RecruiterSetupPage() {
                 </span>
               </div>
 
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-[12px] font-medium text-[#5E6462]">
                     Duration
@@ -852,23 +852,6 @@ export default function RecruiterSetupPage() {
                     {[5, 8, 10, 12, 15, 20, 30].map((m) => (
                       <option key={m} value={m}>
                         {m} min
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[12px] font-medium text-[#5E6462]">
-                    Topics
-                  </label>
-                  <select
-                    value={questionCount}
-                    onChange={(e) => setQuestionCount(Number(e.target.value))}
-                    className="mt-1 w-full rounded-[4px] border border-[#D8DBD6] bg-[#FCFBF9] px-2.5 py-2 font-mono text-[13px]"
-                  >
-                    {[3, 4, 5, 6, 8].map((q) => (
-                      <option key={q} value={q}>
-                        {q} topics
                       </option>
                     ))}
                   </select>
@@ -923,7 +906,7 @@ export default function RecruiterSetupPage() {
                   </select>
                 </div>
 
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-1">
                   <label className="block text-[12px] font-medium text-[#5E6462]">
                     Interviewer Persona Name
                   </label>
@@ -951,7 +934,7 @@ export default function RecruiterSetupPage() {
                   </div>
                   <span className="flex items-center gap-1 font-mono text-[10.5px] text-white/70">
                     <Clock className="h-3 w-3" />
-                    {durationMinutes}m · {questionCount} topics
+                    {durationMinutes} min
                   </span>
                 </div>
 
@@ -988,7 +971,7 @@ export default function RecruiterSetupPage() {
 
                   <div className="mt-3.5 flex flex-wrap gap-1.5 font-mono text-[10px] text-[#5E6462]">
                     <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
-                      Max 2 Probes / Topic
+                      Shareable Multi-Candidate Link
                     </span>
                     <span className="rounded-[3px] bg-[#F2F3F0] px-2 py-0.5">
                       HD Video + {voiceName}
@@ -1033,9 +1016,12 @@ export default function RecruiterSetupPage() {
                       Round 1 Link Ready
                     </p>
                     <span className="rounded-[3px] bg-[#ECFDF5] px-1.5 py-0.5 font-mono text-[10px] text-[#166534]">
-                      Tokenized
+                      Multi-Candidate
                     </span>
                   </div>
+                  <p className="mt-1.5 text-[11.5px] text-[#5E6462]">
+                    Every candidate who completes this link gets their own stored transcript &amp; scorecard below.
+                  </p>
                   <div className="mt-2.5 flex items-center gap-2 rounded-[4px] border border-[#E2E4E0] bg-[#F7F7F5] px-2.5 py-2 font-mono text-[12px] text-[#171918]">
                     <span className="flex-1 truncate">{createdResult.candidate_path}</span>
                     <button
