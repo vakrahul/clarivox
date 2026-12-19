@@ -64,8 +64,11 @@ def create_app() -> FastAPI:
 
     @app.get("/readyz")
     async def readyz() -> dict:
+        db_url = settings.normalized_database_url
         return {
             "ready": True,
+            "app_env": settings.app_env,
+            "database_engine": "postgresql" if db_url.startswith("postgresql") else "sqlite",
             "voice_provider": settings.voice_provider,
             "simli_configured": bool(settings.simli_api_key),
             "groq_configured": bool(settings.groq_api_key),

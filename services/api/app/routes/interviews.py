@@ -231,7 +231,7 @@ async def create_interview(
 
 @router.get("", dependencies=[Depends(require_recruiter_auth)])
 async def list_interviews(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    res = await db.execute(select(Interview).order_by(Interview.created_at.desc()).limit(50))
+    res = await db.execute(select(Interview).order_by(Interview.created_at.desc()).limit(200))
     interviews = list(res.scalars().all())
     items = []
     for iv in interviews:
