@@ -15,7 +15,7 @@
 | **Live App (HTTPS)** | https://clarivox-amber.vercel.app *(Next.js on Vercel · FastAPI + PostgreSQL on Railway Singapore: `https://clarivox-production.up.railway.app`)* |
 | **Architecture & Scale Page** | https://clarivox-amber.vercel.app/architecture *(4 interactive Mermaid diagrams, Built/Designed/Roadmap matrix, 100K multinational capacity math, live latency)* |
 | **Prometheus Metrics** | https://clarivox-production.up.railway.app/metrics *(Live Prometheus exposition + importable `docs/grafana-dashboard.json`)* |
-| **Demo Video (3–5 min)** | *(Paste Loom / YouTube link here)* |
+| **Demo Video (3–5 min)** | *(https://youtu.be/fnWRxtFeB2Y?si=ZgXCGuFA7csfV1ay)* |
 
 ---
 
